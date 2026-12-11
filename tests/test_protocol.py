@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 from datetime import UTC, datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -559,3 +560,19 @@ class TestNoReplyIsNotAnAnswer:
     def test_missing_reply_is_a_value_error(self) -> None:
         """Callers catching ValueError (or Exception) still see it."""
         assert issubclass(DeviceReplyMissing, ValueError)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [None, b"", b"\x00\x01\x02"])
+async def test_async_check_initialized_rejects_incomplete_device_id(payload: bytes | None) -> None:
+    """The async client propagates an unknown binding state and disconnects."""
+    client = PetkitBleClient(MagicMock())
+    client._connect = AsyncMock()
+    client._send_and_wait = AsyncMock(return_value=payload)
+    client.disconnect = AsyncMock()
+
+    with pytest.raises(DeviceReplyMissing):
+        await client.async_check_initialized()
+
+    client._send_and_wait.assert_awaited_once()
+    client.disconnect.assert_awaited_once()
