@@ -1,10 +1,17 @@
 {
-  "version": 1,
   "skills": {
-    "write-a-prd": {
+    "setup-matt-pocock-skills": {
+      "commit": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "computedHash": "753a3b872e236163943fee66ca797cd74cd98539904da1db5e544c8c25a57f07",
+      "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "source": "mattpocock/skills",
-      "sourceType": "github",
-      "computedHash": "d4234a2ebcf89b745a9e33f7e0831aef6ff5cbe48f91db54796ae7cd897d78a8"
+      "sourceType": "github"
+    },
+    "write-a-prd": {
+      "computedHash": "95fb10151be450b9e4c96f52a3db16f07da3b120644ec38f39169720068e7778",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
