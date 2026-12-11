@@ -30,6 +30,8 @@ from .const import (
     CONF_DEVICE_SECRET,
     CONF_MODEL,
     CONF_NAME,
+    CONF_TIME_SYNC_OFFSET,
+    DEFAULT_TIME_SYNC_OFFSET,
     DOMAIN,
     PETKIT_NAME_PREFIXES,
 )
@@ -259,7 +261,7 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class PetkitBleOptionsFlow(OptionsFlow):
-    """Handle options for Petkit BLE (e.g. enable debug logging)."""
+    """Handle options for Petkit BLE."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and handle the options form."""
@@ -269,7 +271,21 @@ class PetkitBleOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Optional(CONF_DEBUG): bool}),
-                self.config_entry.options or {CONF_DEBUG: False},
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_DEBUG): bool,
+                        vol.Optional(CONF_TIME_SYNC_OFFSET): vol.All(
+                            vol.Coerce(int),
+                            vol.Range(min=-86400, max=86400),
+                        ),
+                    }
+                ),
+                {
+                    CONF_DEBUG: self.config_entry.options.get(CONF_DEBUG, False),
+                    CONF_TIME_SYNC_OFFSET: self.config_entry.options.get(
+                        CONF_TIME_SYNC_OFFSET,
+                        DEFAULT_TIME_SYNC_OFFSET,
+                    ),
+                },
             ),
         )

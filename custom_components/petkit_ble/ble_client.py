@@ -34,6 +34,7 @@ from .const import (
     DEFAULT_FLOW_DIVISOR,
     DEFAULT_FLOW_RATE_LPM,
     DEFAULT_POWER_COEFF_W,
+    DEFAULT_TIME_SYNC_OFFSET,
     FILTER_LIFE_NORMAL_DAYS,
     FILTER_LIFE_SMART_DAYS,
     FLOW_DIVISOR,
@@ -221,9 +222,10 @@ class PetkitFountainData:
 class PetkitBleClient:
     """BLE client for Petkit water fountains implementing the Petkit protocol."""
 
-    def __init__(self, ble_device: BLEDevice) -> None:
+    def __init__(self, ble_device: BLEDevice, time_sync_offset: int = DEFAULT_TIME_SYNC_OFFSET) -> None:
         """Initialise with a discovered BLE device."""
         self._device = ble_device
+        self._time_sync_offset = time_sync_offset
         self._client: BleakClient | None = None
         self._rx_buf: bytearray = bytearray()
         self._rx_queue: asyncio.Queue[bytes] = asyncio.Queue()
@@ -461,7 +463,7 @@ class PetkitBleClient:
         _LOGGER.debug("Authentication complete for %s", alias)
 
         # CMD 84 — set device time
-        time_bytes = build_time_sync_payload()
+        time_bytes = build_time_sync_payload(self._time_sync_offset)
         await self._send_and_wait(CMD_SET_TIME, FRAME_TYPE_SEND, time_bytes)
         await asyncio.sleep(AUTH_STEP_DELAY)
 

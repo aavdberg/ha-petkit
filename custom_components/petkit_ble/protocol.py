@@ -6,19 +6,20 @@ import struct
 import time
 from typing import TYPE_CHECKING
 
-from .const import CTW3_ALIASES, PETKIT_EPOCH_OFFSET
+from .const import CTW3_ALIASES, DEFAULT_TIME_SYNC_OFFSET, PETKIT_EPOCH_OFFSET
 
 if TYPE_CHECKING:
     from .ble_client import PetkitFountainData
 
 
-def build_time_sync_payload() -> list[int]:
+def build_time_sync_payload(time_sync_offset: int = DEFAULT_TIME_SYNC_OFFSET) -> list[int]:
     """Build the 6-byte payload for CMD 84 (set device time).
 
     Layout: [0, sec>>24, sec>>16, sec>>8, sec, 13]
-    where sec = seconds since the Petkit epoch (2000-01-01 UTC).
+    where sec = seconds since the Petkit epoch (2000-01-01 UTC), plus an
+    optional per-device correction.
     """
-    sec = int(time.time()) - PETKIT_EPOCH_OFFSET
+    sec = int(time.time()) - PETKIT_EPOCH_OFFSET + time_sync_offset
     return [
         0,
         (sec >> 24) & 0xFF,

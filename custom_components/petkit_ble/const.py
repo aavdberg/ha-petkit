@@ -122,3 +122,5 @@ AUTH_STEP_DELAY = 0.3
 
 # Options
 CONF_DEBUG = "debug"
+CONF_TIME_SYNC_OFFSET = "time_sync_offset"
+DEFAULT_TIME_SYNC_OFFSET = 0
