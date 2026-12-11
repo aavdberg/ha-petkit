@@ -75,8 +75,7 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[PetkitBinarySensorDescription, ...] = (
         key="on_ac_power",
         translation_key="on_ac_power",
         device_class=BinarySensorDeviceClass.PLUG,
-        # electric_status == 2 means AC power
-        value_fn=lambda d: d.electric_status == 2,
+        value_fn=lambda d: d.is_on_ac_power,
         supported_fn=lambda d: d.has_battery,
         available_fn=lambda d: d.is_ctw3,
     ),

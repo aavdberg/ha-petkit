@@ -6,8 +6,18 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from custom_components.petkit_ble.ble_client import PetkitBleClient
-from custom_components.petkit_ble.const import ALIAS_CTW3, ALIAS_W5, CMD_AUTH_VERIFY, CMD_GET_DEVICE_INFO, CMD_GET_STATE
+from custom_components.petkit_ble.ble_client import PetkitBleClient, PetkitFountainData
+from custom_components.petkit_ble.const import (
+    ALIAS_CTW3,
+    ALIAS_W5,
+    CMD_AUTH_VERIFY,
+    CMD_GET_BATTERY,
+    CMD_GET_CONFIG,
+    CMD_GET_DEVICE_INFO,
+    CMD_GET_FIRMWARE,
+    CMD_GET_STATE,
+    CMD_SET_TIME,
+)
 
 
 @pytest.fixture
@@ -62,4 +72,47 @@ async def test_complete_state_succeeds_when_optional_reads_time_out(
     assert data.power_status == 1
     assert data.filter_percent == expected_filter
     assert data.config_loaded is False
+    poll_client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_state_only_poll_preserves_full_poll_metadata(
+    poll_client: PetkitBleClient, sample_generic_state_payload: bytes
+) -> None:
+    """A lightweight poll reads CMD 210 without discarding full-poll fields."""
+    set_state_response(poll_client, sample_generic_state_payload)
+    previous = PetkitFountainData(
+        alias=ALIAS_W5,
+        firmware="63",
+        hardware_version="2",
+        battery_voltage_mv_66=3300,
+        smart_time_on=5,
+        smart_time_off=10,
+        config_loaded=True,
+    )
+
+    data = await poll_client.async_poll_state(ALIAS_W5, bytes(8), previous)
+
+    commands = [call.args[0] for call in poll_client._send_and_wait.await_args_list]
+    assert commands == [CMD_GET_DEVICE_INFO, CMD_AUTH_VERIFY, CMD_SET_TIME, CMD_GET_STATE]
+    assert CMD_GET_FIRMWARE not in commands
+    assert CMD_GET_CONFIG not in commands
+    assert CMD_GET_BATTERY not in commands
+    assert data is not previous
+    assert data.firmware == previous.firmware
+    assert data.hardware_version == previous.hardware_version
+    assert data.battery_voltage_mv_66 == previous.battery_voltage_mv_66
+    assert data.config_loaded is True
+    assert data.raw_state == sample_generic_state_payload
+    poll_client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_state_only_poll_rejects_missing_generic_state(poll_client: PetkitBleClient) -> None:
+    """A lightweight poll must not publish the previous state as a new success."""
+    set_state_response(poll_client, None)
+
+    with pytest.raises(RuntimeError, match="CMD 210"):
+        await poll_client.async_poll_state(ALIAS_W5, bytes(8), PetkitFountainData(alias=ALIAS_W5))
+
     poll_client.disconnect.assert_awaited_once()
