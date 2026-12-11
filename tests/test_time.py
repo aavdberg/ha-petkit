@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import time
 from unittest.mock import AsyncMock, MagicMock
 
@@ -13,6 +14,7 @@ from custom_components.petkit_ble.const import (
     CMD_WRITE_DND_SCHEDULE,
     CMD_WRITE_LIGHT_SCHEDULE,
 )
+from custom_components.petkit_ble.coordinator import PetkitBleCoordinator
 from custom_components.petkit_ble.time import TIME_DESCRIPTIONS, PetkitBleTime
 
 
@@ -21,6 +23,7 @@ def _time_entity(field_name: str, data: PetkitFountainData) -> tuple[PetkitBleTi
     coordinator = MagicMock()
     coordinator.data = data
     coordinator.async_send_command = AsyncMock(return_value=True)
+    coordinator.async_set_schedule_time = AsyncMock(return_value=True)
     coordinator.async_request_refresh = AsyncMock()
     entity = object.__new__(PetkitBleTime)
     entity.coordinator = coordinator
@@ -29,8 +32,8 @@ def _time_entity(field_name: str, data: PetkitFountainData) -> tuple[PetkitBleTi
 
 
 @pytest.mark.asyncio
-async def test_ctw3_light_time_uses_extended_write_and_preserves_raw_schedule() -> None:
-    """Changing CTW3 light start time writes CMD 225 with the original end byte."""
+async def test_ctw3_light_time_uses_locked_coordinator_operation() -> None:
+    """The entity delegates CTW3 writes to the coordinator's locked operation."""
     raw = bytes.fromhex("000100000000000005a0ff")
     entity, coordinator = _time_entity(
         "led_on_minutes",
@@ -39,16 +42,14 @@ async def test_ctw3_light_time_uses_extended_write_and_preserves_raw_schedule() 
 
     await entity.async_set_value(time(0, 30))
 
-    coordinator.async_send_command.assert_awaited_once_with(
-        CMD_WRITE_LIGHT_SCHEDULE,
-        list(bytes.fromhex("000100000000001e05a0ff")),
-    )
-    coordinator.apply_setting_optimistic.assert_called_once_with("led_on_minutes", 30)
+    coordinator.async_set_schedule_time.assert_awaited_once_with("led_on_minutes", 30)
+    coordinator.async_send_command.assert_not_awaited()
+    coordinator.async_request_refresh.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_ctw3_dnd_end_midnight_uses_day_end_sentinel() -> None:
-    """A midnight end writes 1440, matching the CTW3 schedule response format."""
+async def test_ctw3_dnd_end_failure_does_not_refresh() -> None:
+    """A failed locked schedule write is not treated as success."""
     raw = bytes.fromhex("00010000000005280168ff")
     entity, coordinator = _time_entity(
         "dnd_end_minutes",
@@ -58,14 +59,12 @@ async def test_ctw3_dnd_end_midnight_uses_day_end_sentinel() -> None:
             dnd_schedule=((1320, 360),),
         ),
     )
+    coordinator.async_set_schedule_time = AsyncMock(return_value=False)
 
     await entity.async_set_value(time(0, 0))
 
-    coordinator.async_send_command.assert_awaited_once_with(
-        CMD_WRITE_DND_SCHEDULE,
-        list(bytes.fromhex("000100000000052805a0ff")),
-    )
-    coordinator.apply_setting_optimistic.assert_called_once_with("dnd_end_minutes", 1440)
+    coordinator.async_set_schedule_time.assert_awaited_once_with("dnd_end_minutes", 0)
+    coordinator.async_request_refresh.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -75,8 +74,87 @@ async def test_ctw3_time_write_without_confirmed_schedule_is_blocked() -> None:
         "led_on_minutes",
         PetkitFountainData(alias=ALIAS_CTW3),
     )
+    coordinator.async_set_schedule_time = AsyncMock(return_value=False)
 
     await entity.async_set_value(time(1, 0))
 
-    coordinator.async_send_command.assert_not_awaited()
-    coordinator.apply_setting_optimistic.assert_not_called()
+    coordinator.async_set_schedule_time.assert_awaited_once_with("led_on_minutes", 60)
+    coordinator.async_request_refresh.assert_not_awaited()
+
+
+def _coordinator_for_schedule(data: PetkitFountainData) -> tuple[PetkitBleCoordinator, list[tuple[int, list[int]]]]:
+    """Build only the coordinator state needed by the locked schedule method."""
+    coordinator = object.__new__(PetkitBleCoordinator)
+    coordinator._ble_lock = asyncio.Lock()
+    coordinator.data = data
+    coordinator._settings_cache = {}
+    coordinator._schedule_settings_save = MagicMock()
+    coordinator.async_set_updated_data = MagicMock()
+    sent: list[tuple[int, list[int]]] = []
+
+    async def send(command: int, payload: list[int]) -> bool:
+        await asyncio.sleep(0.01)
+        sent.append((command, payload.copy()))
+        return True
+
+    coordinator._async_send_command_locked = AsyncMock(side_effect=send)
+    return coordinator, sent
+
+
+@pytest.mark.asyncio
+async def test_ctw3_schedule_writes_preserve_each_other_under_lock() -> None:
+    """Concurrent start/end writes build the second payload from the first update."""
+    raw = bytes.fromhex("000100000000000005a0ff")
+    data = PetkitFountainData(
+        alias=ALIAS_CTW3,
+        led_schedule_raw=raw,
+        led_schedule=((0, 1440),),
+    )
+    coordinator, sent = _coordinator_for_schedule(data)
+
+    start_write, end_write = await asyncio.gather(
+        coordinator.async_set_schedule_time("led_on_minutes", 30),
+        coordinator.async_set_schedule_time("led_off_minutes", 60),
+    )
+
+    assert start_write is True
+    assert end_write is True
+    assert sent == [
+        (CMD_WRITE_LIGHT_SCHEDULE, list(bytes.fromhex("000100000000001e05a0ff"))),
+        (CMD_WRITE_LIGHT_SCHEDULE, list(bytes.fromhex("000100000000001e003cff"))),
+    ]
+    assert data.led_schedule == ((30, 60),)
+    assert data.led_on_minutes == 30
+    assert data.led_off_minutes == 60
+
+
+@pytest.mark.asyncio
+async def test_ctw3_dnd_end_midnight_uses_day_end_sentinel_in_coordinator() -> None:
+    """A CTW3 DND end at midnight is encoded as 1440."""
+    raw = bytes.fromhex("00010000000005280168ff")
+    data = PetkitFountainData(
+        alias=ALIAS_CTW3,
+        dnd_schedule_raw=raw,
+        dnd_schedule=((1320, 360),),
+    )
+    coordinator, sent = _coordinator_for_schedule(data)
+
+    assert await coordinator.async_set_schedule_time("dnd_end_minutes", 0)
+    assert sent == [
+        (CMD_WRITE_DND_SCHEDULE, list(bytes.fromhex("000100000000052805a0ff"))),
+    ]
+    assert data.dnd_end_minutes == 1440
+
+
+@pytest.mark.asyncio
+async def test_ctw3_zero_slot_schedule_cannot_be_written() -> None:
+    """A confirmed empty schedule remains unavailable until slot support is known."""
+    data = PetkitFountainData(
+        alias=ALIAS_CTW3,
+        led_schedule_raw=bytes.fromhex("000000000000"),
+        led_schedule=(),
+    )
+    coordinator, sent = _coordinator_for_schedule(data)
+
+    assert not await coordinator.async_set_schedule_time("led_on_minutes", 30)
+    assert sent == []

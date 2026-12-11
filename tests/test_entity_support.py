@@ -112,7 +112,13 @@ async def test_ctw3_entity_setup() -> None:
 
     data.led_schedule_raw = bytes.fromhex("000000000000")
     data.dnd_schedule_raw = bytes.fromhex("000000000000")
+    data.led_schedule = ((0, 1440),)
+    data.dnd_schedule = ((1320, 360),)
     assert all(description.available_fn(data) for description in TIME_DESCRIPTIONS)
+
+    data.led_schedule = ()
+    data.dnd_schedule = ()
+    assert all(not description.available_fn(data) for description in TIME_DESCRIPTIONS)
 
 
 @pytest.mark.asyncio
