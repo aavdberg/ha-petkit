@@ -19,6 +19,33 @@ jobs:
         id: version
         run: |
           VERSION=$(python3 -c "import json; print(json.load(open('custom_components/petkit_ble/manifest.json'))['version'])")
+          python3 - "$VERSION" <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          current_raw = sys.argv[1]
+          match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current_raw)
+          if match is None:
+              raise SystemExit(f"::error::Invalid manifest version: {current_raw}")
+
+          current = tuple(map(int, match.groups()))
+          stable_versions = []
+          tags = subprocess.check_output(["git", "tag", "--list"], text=True).splitlines()
+          for tag in tags:
+              stable_match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
+              if stable_match is not None:
+                  stable_versions.append((tuple(map(int, stable_match.groups())), tag))
+
+          if stable_versions:
+              latest_version, latest_tag = max(stable_versions)
+              if current <= latest_version:
+                  raise SystemExit(
+                      f"::error::Manifest version {current_raw} is not newer than "
+                      f"the latest stable release {latest_tag}. Bump dev to the "
+                      "next version before creating a prerelease."
+                  )
+          PY
           git fetch --tags
           LATEST_BETA=$(git tag --list "v${VERSION}-beta.*" | sort -V | tail -n 1)
           if [ -z "$LATEST_BETA" ]; then
