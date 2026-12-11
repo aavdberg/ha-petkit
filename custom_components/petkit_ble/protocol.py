@@ -35,11 +35,36 @@ def parse_extended_schedule_payload(payload: bytes) -> tuple[int, tuple[tuple[in
         offset = _EXTENDED_SCHEDULE_HEADER_LEN + index * _EXTENDED_SCHEDULE_SLOT_LEN
         start_minutes = int.from_bytes(payload[offset : offset + 2], "big")
         end_minutes = int.from_bytes(payload[offset + 2 : offset + 4], "big")
-        if start_minutes >= 1440 or end_minutes >= 1440:
+        if start_minutes >= 1440 or end_minutes > 1440:
             raise ValueError(f"slot {index} has out-of-range minutes ({start_minutes}, {end_minutes})")
         slots.append((start_minutes, end_minutes))
 
     return config, tuple(slots)
+
+
+def update_extended_schedule_payload(
+    payload: bytes,
+    *,
+    slot_index: int = 0,
+    start_minutes: int | None = None,
+    end_minutes: int | None = None,
+) -> list[int]:
+    """Update one schedule slot while preserving all header/reserved bytes."""
+    _config, slots = parse_extended_schedule_payload(payload)
+    if slot_index >= len(slots):
+        raise ValueError(f"schedule slot {slot_index} is not present")
+    if start_minutes is not None and not 0 <= start_minutes < 1440:
+        raise ValueError(f"start_minutes must be 0-1439, got {start_minutes}")
+    if end_minutes is not None and not 0 <= end_minutes <= 1440:
+        raise ValueError(f"end_minutes must be 0-1440, got {end_minutes}")
+
+    updated = bytearray(payload)
+    offset = _EXTENDED_SCHEDULE_HEADER_LEN + slot_index * _EXTENDED_SCHEDULE_SLOT_LEN
+    if start_minutes is not None:
+        updated[offset : offset + 2] = start_minutes.to_bytes(2, "big")
+    if end_minutes is not None:
+        updated[offset + 2 : offset + 4] = end_minutes.to_bytes(2, "big")
+    return list(updated)
 
 
 def build_time_sync_payload(

@@ -12,10 +12,19 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .ble_client import PetkitFountainData
-from .const import CMD_WRITE_SETTINGS, CONF_MODEL, CTW3_ALIASES
+from .const import (
+    CMD_WRITE_DND_SCHEDULE,
+    CMD_WRITE_LIGHT_SCHEDULE,
+    CMD_WRITE_SETTINGS,
+    CONF_MODEL,
+)
 from .coordinator import PetkitBleCoordinator
 from .entity import PetkitBleEntity
-from .protocol import build_full_settings_payload
+from .protocol import (
+    build_full_settings_payload,
+    parse_extended_schedule_payload,
+    update_extended_schedule_payload,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,32 +56,32 @@ TIME_DESCRIPTIONS: tuple[PetkitTimeDescription, ...] = (
         translation_key="led_on_time",
         value_fn=lambda d: d.led_on_minutes,
         field_name="led_on_minutes",
-        supported_fn=lambda d: not d.is_ctw3,
-        available_fn=lambda d: d.alias not in CTW3_ALIASES,
+        supported_fn=lambda _: True,
+        available_fn=lambda d: not d.is_ctw3 or bool(d.led_schedule_raw),
     ),
     PetkitTimeDescription(
         key="led_off_time",
         translation_key="led_off_time",
         value_fn=lambda d: d.led_off_minutes,
         field_name="led_off_minutes",
-        supported_fn=lambda d: not d.is_ctw3,
-        available_fn=lambda d: d.alias not in CTW3_ALIASES,
+        supported_fn=lambda _: True,
+        available_fn=lambda d: not d.is_ctw3 or bool(d.led_schedule_raw),
     ),
     PetkitTimeDescription(
         key="dnd_start_time",
         translation_key="dnd_start_time",
         value_fn=lambda d: d.dnd_start_minutes,
         field_name="dnd_start_minutes",
-        supported_fn=lambda d: not d.is_ctw3,
-        available_fn=lambda d: d.alias not in CTW3_ALIASES,
+        supported_fn=lambda _: True,
+        available_fn=lambda d: not d.is_ctw3 or bool(d.dnd_schedule_raw),
     ),
     PetkitTimeDescription(
         key="dnd_end_time",
         translation_key="dnd_end_time",
         value_fn=lambda d: d.dnd_end_minutes,
         field_name="dnd_end_minutes",
-        supported_fn=lambda d: not d.is_ctw3,
-        available_fn=lambda d: d.alias not in CTW3_ALIASES,
+        supported_fn=lambda _: True,
+        available_fn=lambda d: not d.is_ctw3 or bool(d.dnd_schedule_raw),
     ),
 )
 
@@ -118,18 +127,49 @@ class PetkitBleTime(PetkitBleEntity, TimeEntity):
         return _minutes_to_time(minutes)
 
     async def async_set_value(self, value: datetime.time) -> None:
-        """Set a new time by writing full settings via CMD 221."""
+        """Set a time via CMD 221 or a CTW3 extended schedule command."""
         data = self.coordinator.data
         if data is None:
             return
         minutes = _time_to_minutes(value)
-        payload = build_full_settings_payload(data, **{self.entity_description.field_name: minutes})
+        command = CMD_WRITE_SETTINGS
+        if data.is_ctw3:
+            field_name = self.entity_description.field_name
+            raw_schedule = data.led_schedule_raw if field_name.startswith("led_") else data.dnd_schedule_raw
+            if not raw_schedule:
+                _LOGGER.warning(
+                    "Cannot set %s because CTW3 schedule read support is not confirmed",
+                    self.entity_description.key,
+                )
+                return
+
+            is_end = field_name.endswith("_off_minutes") or field_name == "dnd_end_minutes"
+            encoded_minutes = 1440 if is_end and minutes == 0 else minutes
+            payload = update_extended_schedule_payload(
+                raw_schedule,
+                start_minutes=None if is_end else encoded_minutes,
+                end_minutes=encoded_minutes if is_end else None,
+            )
+            command = CMD_WRITE_LIGHT_SCHEDULE if field_name.startswith("led_") else CMD_WRITE_DND_SCHEDULE
+        else:
+            payload = build_full_settings_payload(data, **{self.entity_description.field_name: minutes})
         if payload is None:
             _LOGGER.warning("Skipping CMD 221 write because CTW3 detection settings are unknown")
             return
-        success = await self.coordinator.async_send_command(CMD_WRITE_SETTINGS, payload)
+        success = await self.coordinator.async_send_command(command, payload)
         if success:
-            self.coordinator.apply_setting_optimistic(self.entity_description.field_name, minutes)
+            if data.is_ctw3:
+                _config, slots = parse_extended_schedule_payload(bytes(payload))
+                if self.entity_description.field_name.startswith("led_"):
+                    data.led_schedule_raw = bytes(payload)
+                    data.led_schedule = slots
+                else:
+                    data.dnd_schedule_raw = bytes(payload)
+                    data.dnd_schedule = slots
+            self.coordinator.apply_setting_optimistic(
+                self.entity_description.field_name,
+                encoded_minutes if data.is_ctw3 else minutes,
+            )
             await self.coordinator.async_request_refresh()
         else:
             _LOGGER.error("Failed to set %s", self.entity_description.key)
