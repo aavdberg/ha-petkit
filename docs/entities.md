@@ -25,7 +25,7 @@ This document details every entity provided by the **ha-petkit** integration, in
 | `hardware_version` | Hardware Version | — | All Models | Device hardware revision string. |
 | `rssi` | RSSI | `dBm` | All Models | Signal strength of the Bluetooth connection. |
 
-Daily-counter sensors are available on CTW3 or when a generic CMD 210 response includes the optional 16-byte daily-runtime field. Older 12-byte responses expose these entities as unavailable instead of publishing misleading zero values.
+Daily-counter sensors are available on CTW3 or when a generic CMD 210 payload is at least 16 bytes long and includes the optional 4-byte runtime counter at offsets 12-15. Older 12-byte responses expose these entities as unavailable instead of publishing misleading zero values.
 
 ### Derived Calculation Formulas
 
