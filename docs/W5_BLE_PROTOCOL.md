@@ -280,10 +280,11 @@ CMD 216 (DND schedule) during full metadata polls. A valid response is parsed as
 - bytes 2-5: reserved
 - each slot: 2-byte start minute, 2-byte end minute, 1 reserved byte
 
-The probe stores parsed slots and raw payloads for diagnostics, but it never
-sends CMD 225 or CMD 226 and does not enable CTW3 time entities yet. This keeps
-the first beta safe while firmware 111 response support is being verified on
-physical devices.
+Firmware 111 responses contain one 5-byte slot with a `0xff` trailing reserved
+byte. CMD 215 can use `1440` as the end-of-day sentinel (displayed as 00:00 by
+Home Assistant). CTW3 time entities become available after a valid CMD 215/216
+response and use CMD 225/226 for writes while preserving every other byte and
+slot from the latest read.
 
 ### Authentication (ha-petkit approach)
 

@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 from .ble_client import PetkitBleClient, PetkitFountainData
 from .const import (
     AC_POLL_INTERVAL,
+    CMD_WRITE_DND_SCHEDULE,
+    CMD_WRITE_LIGHT_SCHEDULE,
     CMD_WRITE_SETTINGS,
     CONF_ADDRESS,
     CONF_DEVICE_SECRET,
@@ -45,7 +47,11 @@ from .const import (
     MODE_SMART,
     POLL_INTERVAL,
 )
-from .protocol import build_full_settings_payload
+from .protocol import (
+    build_full_settings_payload,
+    parse_extended_schedule_payload,
+    update_extended_schedule_payload,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,6 +89,12 @@ _SETTINGS_BYTE_FIELDS = frozenset(
         "battery_inductive_switch",
     }
 )
+_EXTENDED_SCHEDULE_FIELDS = {
+    "led_on_minutes": "led_schedule_raw",
+    "led_off_minutes": "led_schedule_raw",
+    "dnd_start_minutes": "dnd_schedule_raw",
+    "dnd_end_minutes": "dnd_schedule_raw",
+}
 
 # How long to wait for a connectable advertisement before giving up. The proxy
 # emits adverts every ~500ms, but it can be unavailable for a few seconds while
@@ -108,8 +120,16 @@ def _reconcile_settings_into(
     constructing a full coordinator (which inherits from
     ``DataUpdateCoordinator`` and is awkward to instantiate).
     """
+    if data.is_ctw3:
+        for field, raw_field in _EXTENDED_SCHEDULE_FIELDS.items():
+            if getattr(data, raw_field):
+                cache[field] = getattr(data, field)
+
     if data.config_loaded:
         for field in _SETTINGS_FIELDS:
+            raw_field = _EXTENDED_SCHEDULE_FIELDS.get(field)
+            if data.is_ctw3 and raw_field is not None and not getattr(data, raw_field):
+                continue
             value = getattr(data, field)
             if value is not None:
                 cache[field] = value
@@ -118,6 +138,9 @@ def _reconcile_settings_into(
         return warned
     if cache:
         for field, value in cache.items():
+            raw_field = _EXTENDED_SCHEDULE_FIELDS.get(field)
+            if data.is_ctw3 and raw_field is not None and getattr(data, raw_field):
+                continue
             setattr(data, field, value)
         data.config_loaded = True
         return warned
@@ -784,6 +807,53 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         """
         async with self._ble_lock:
             return await self._async_send_command_locked(cmd, data)
+
+    async def async_set_schedule_time(self, field_name: str, minutes: int) -> bool:
+        """Update one CTW3 extended schedule field under the BLE lock."""
+        if field_name not in _EXTENDED_SCHEDULE_FIELDS:
+            return False
+
+        async with self._ble_lock:
+            data = self.data
+            if data is None or not data.is_ctw3:
+                return False
+
+            is_light = field_name.startswith("led_")
+            raw_field = "led_schedule_raw" if is_light else "dnd_schedule_raw"
+            slots_field = "led_schedule" if is_light else "dnd_schedule"
+            raw_schedule = getattr(data, raw_field)
+            slots = getattr(data, slots_field)
+            if not raw_schedule or not slots:
+                _LOGGER.warning(
+                    "Cannot set %s because CTW3 schedule read support is not confirmed",
+                    field_name,
+                )
+                return False
+
+            is_end = field_name.endswith("_off_minutes") or field_name == "dnd_end_minutes"
+            encoded_minutes = 1440 if is_end and minutes == 0 else minutes
+            try:
+                payload = update_extended_schedule_payload(
+                    raw_schedule,
+                    start_minutes=None if is_end else encoded_minutes,
+                    end_minutes=encoded_minutes if is_end else None,
+                )
+            except ValueError as err:
+                _LOGGER.warning("Cannot update CTW3 schedule field %s: %s", field_name, err)
+                return False
+
+            command = CMD_WRITE_LIGHT_SCHEDULE if is_light else CMD_WRITE_DND_SCHEDULE
+            if not await self._async_send_command_locked(command, payload):
+                return False
+
+            _config, updated_slots = parse_extended_schedule_payload(bytes(payload))
+            setattr(data, raw_field, bytes(payload))
+            setattr(data, slots_field, updated_slots)
+            setattr(data, field_name, encoded_minutes)
+            self._settings_cache[field_name] = encoded_minutes
+            self._schedule_settings_save()
+            self.async_set_updated_data(data)
+            return True
 
     def _schedule_settings_save(self) -> None:
         """Schedule persisting the latest full settings snapshot."""

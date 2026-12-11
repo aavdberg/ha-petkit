@@ -91,7 +91,7 @@ def test_daily_sensors_require_daily_counter_payload() -> None:
 
 @pytest.mark.asyncio
 async def test_ctw3_entity_setup() -> None:
-    """Verify that CTW3 setup includes battery, UVC, pet detection, but excludes unsupported times."""
+    """Verify CTW3 setup includes extended schedule entities when their reads work."""
     data = PetkitFountainData(alias=ALIAS_CTW3)
 
     supported_sensors = [d.key for d in SENSOR_DESCRIPTIONS if d.supported_fn(data)]
@@ -107,7 +107,18 @@ async def test_ctw3_entity_setup() -> None:
     assert "battery_work_seconds" in supported_numbers
 
     supported_times = [d.key for d in TIME_DESCRIPTIONS if d.supported_fn(data)]
-    assert len(supported_times) == 0
+    assert len(supported_times) == 4
+    assert all(not description.available_fn(data) for description in TIME_DESCRIPTIONS)
+
+    data.led_schedule_raw = bytes.fromhex("000000000000")
+    data.dnd_schedule_raw = bytes.fromhex("000000000000")
+    data.led_schedule = ((0, 1440),)
+    data.dnd_schedule = ((1320, 360),)
+    assert all(description.available_fn(data) for description in TIME_DESCRIPTIONS)
+
+    data.led_schedule = ()
+    data.dnd_schedule = ()
+    assert all(not description.available_fn(data) for description in TIME_DESCRIPTIONS)
 
 
 @pytest.mark.asyncio

@@ -33,6 +33,7 @@ from custom_components.petkit_ble.protocol import (
     parse_device_id,
     parse_extended_schedule_payload,
     require_device_id,
+    update_extended_schedule_payload,
 )
 
 
@@ -119,6 +120,15 @@ class TestExtendedSchedulePayload:
         payload = bytes.fromhex("010200000000012c0244000348059f00")
         assert parse_extended_schedule_payload(payload) == (1, ((300, 580), (840, 1439)))
 
+    def test_end_of_day_sentinel(self) -> None:
+        payload = bytes.fromhex("000100000000000005a0ff")
+        assert parse_extended_schedule_payload(payload) == (0, ((0, 1440),))
+
+    def test_update_preserves_other_slots_and_reserved_bytes(self) -> None:
+        payload = bytes.fromhex("010200000000012c024400034801a4ff")
+        updated = update_extended_schedule_payload(payload, slot_index=0, start_minutes=360)
+        assert updated == list(bytes.fromhex("0102000000000168024400034801a4ff"))
+
     @pytest.mark.parametrize(
         "payload",
         [
@@ -126,7 +136,7 @@ class TestExtendedSchedulePayload:
             bytes(5),
             b"\x01\x01\x00\x00\x00\x00",
             bytes.fromhex("01010000000005a0012c00"),
-            bytes.fromhex("010100000000025805a000"),
+            bytes.fromhex("01010000000005a1007b00"),
         ],
     )
     def test_rejects_invalid_schedule_payload(self, payload: bytes) -> None:

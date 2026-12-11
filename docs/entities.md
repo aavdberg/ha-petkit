@@ -93,5 +93,9 @@ Where:
 - **`number.<device>_smart_work_minutes`**: Active pump duration in Smart mode (minutes).
 - **`number.<device>_smart_sleep_minutes`**: Rest duration in Smart mode (minutes).
 - **`number.<device>_led_brightness`**: LED indicator light brightness (0-3 for CTW3, 0-10 for others).
-- **`time.<device>_led_on_time` / `led_off_time`**: LED schedule start & end times (Non-CTW3 models only).
-- **`time.<device>_dnd_start_time` / `dnd_end_time`**: Do Not Disturb schedule period (Non-CTW3 models only).
+- **`time.<device>_led_on_time` / `led_off_time`**: LED schedule start & end times. CTW3 requires a valid CMD 215 schedule response and uses CMD 225 for writes.
+- **`time.<device>_dnd_start_time` / `dnd_end_time`**: Do Not Disturb schedule period. CTW3 requires a valid CMD 216 schedule response and uses CMD 226 for writes.
+
+CTW3 extended schedules may use `1440` to represent the end-of-day/midnight
+boundary. Home Assistant displays it as `00:00`; writes preserve the remaining
+schedule header, slots, and reserved bytes from the latest read.
