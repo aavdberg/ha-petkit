@@ -83,6 +83,23 @@ class TestBuildTimeSyncPayload:
         local = instant.astimezone(timezone(timedelta(hours=2)))
         assert build_time_sync_payload(instant)[1:5] == build_time_sync_payload(local)[1:5]
 
+    def test_time_sync_offset(self) -> None:
+        """A positive offset advances the timestamp sent to the device."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, 14_400)
+        assert result[1:5] == list((0x01020304 + 14_400).to_bytes(4, "big"))
+
+    def test_default_time_sync_offset_preserves_timestamp(self) -> None:
+        """An omitted offset preserves the existing timestamp payload."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        assert build_time_sync_payload(now) == build_time_sync_payload(now, 0)
+
+    def test_negative_time_sync_offset(self) -> None:
+        """A negative offset moves the device timestamp backwards."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, -3_600)
+        assert result[1:5] == list((0x01020304 - 3_600).to_bytes(4, "big"))
+
 
 class TestBuildInitPayload:
     """Tests for build_init_payload."""
@@ -370,9 +387,10 @@ class TestBuildModePayload:
     """Tests for mode payload builders."""
 
     def test_w5_mode_payload(self) -> None:
-        """W5 mode payload is [mode, submode]."""
-        assert build_change_mode_payload(1, 0) == [1, 0]
-        assert build_change_mode_payload(2, 1) == [2, 1]
+        """W5 mode payload is [power, mode]."""
+        assert build_change_mode_payload(1, 1) == [1, 1]
+        assert build_change_mode_payload(1, 2) == [1, 2]
+        assert build_change_mode_payload(0, 1) == [0, 1]
 
     def test_ctw3_mode_payload(self) -> None:
         """CTW3 mode payload is [power, suspend, mode]."""

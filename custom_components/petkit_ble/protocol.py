@@ -6,27 +6,34 @@ import struct
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from .const import CTW3_ALIASES, PETKIT_EPOCH_OFFSET
+from .const import CTW3_ALIASES, DEFAULT_TIME_SYNC_OFFSET, PETKIT_EPOCH_OFFSET
 
 if TYPE_CHECKING:
     from .ble_client import PetkitFountainData
 
 
-def build_time_sync_payload(now: datetime | None = None) -> list[int]:
+def build_time_sync_payload(
+    now: datetime | None = None,
+    time_sync_offset: int = DEFAULT_TIME_SYNC_OFFSET,
+) -> list[int]:
     """Build the 6-byte payload for CMD 84 (set device time).
 
     Layout: [0, sec>>24, sec>>16, sec>>8, sec, tz]
-    where sec = seconds since the Petkit epoch (2000-01-01 UTC) and
-    tz = local UTC offset in whole hours + 12 (see docs/W5_BLE_PROTOCOL.md).
+    where sec = seconds since the Petkit epoch (2000-01-01 UTC), plus an
+    optional per-device correction, and tz = local UTC offset in whole hours
+    + 12 (see docs/W5_BLE_PROTOCOL.md).
 
     The device evaluates its DND and LED schedules in local time, so the
     offset must match the user's timezone (including DST). ``now`` should be
     a timezone-aware datetime in the Home Assistant timezone; if omitted,
-    the system local timezone is used.
+    the system local timezone is used. ``time_sync_offset`` applies an
+    additional device-specific clock correction in seconds.
     """
-    if now is None or now.tzinfo is None:
+    if now is None:
         now = datetime.now().astimezone()
-    sec = int(now.timestamp()) - PETKIT_EPOCH_OFFSET
+    elif now.tzinfo is None:
+        now = now.astimezone()
+    sec = int(now.timestamp()) - PETKIT_EPOCH_OFFSET + time_sync_offset
     offset = now.utcoffset()
     offset_hours = round(offset.total_seconds() / 3600) if offset is not None else 0
     # Valid real-world offsets are UTC-12 .. UTC+14 -> 0 .. 26
@@ -172,12 +179,12 @@ def build_settings_payload_generic(
     ]
 
 
-def build_change_mode_payload(mode: int, submode: int = 0) -> list[int]:
-    """Build the payload for CMD 220 (change mode) for W5/CTW2 devices.
+def build_change_mode_payload(power: int, mode: int) -> list[int]:
+    """Build the payload for CMD 220 (change mode) for non-CTW3 devices.
 
-    Layout: [mode, submode]
+    Layout: [power, mode], matching bytes 0-1 of the CMD 210 response.
     """
-    return [mode, submode]
+    return [power, mode]
 
 
 def build_ctw3_mode_payload(power: int, suspend: int, mode: int) -> list[int]:

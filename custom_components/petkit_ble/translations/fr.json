@@ -47,10 +47,12 @@
       "init": {
         "title": "Options Petkit BLE",
         "data": {
-          "debug": "Activer le journal de débogage"
+          "debug": "Activer le journal de débogage",
+          "time_sync_offset": "Correction de l'horloge (secondes)"
         },
         "data_description": {
-          "debug": "Enregistre chaque trame BLE (TX/RX) et étape d'authentification. Utile pour diagnostiquer les problèmes de connexion. À désactiver en production."
+          "debug": "Enregistre chaque trame BLE (TX/RX) et étape d'authentification. Utile pour diagnostiquer les problèmes de connexion. À désactiver en production.",
+          "time_sync_offset": "Ajuste l'heure envoyée à cette fontaine. Les valeurs positives avancent l'horloge ; les valeurs négatives la reculent. La valeur normale est 0 seconde. Ne modifiez ce réglage que si les programmes LED ou Ne pas déranger sont systématiquement en avance ou en retard."
         }
       }
     }
