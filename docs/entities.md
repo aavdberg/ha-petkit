@@ -9,13 +9,12 @@ This document details every entity provided by the **ha-petkit** integration, in
 | Entity Key | Name | Unit | Device Support | Description |
 |---|---|---|---|---|
 | `filter_percent` | Filter Life | `%` | All Models | Remaining filter life percentage calculated from pump runtime. |
-| `pump_runtime_today` | Pump Runtime Today | `s` | All Models | Accumulated seconds the pump has been active today. |
+| `pump_runtime_today` | Pump Runtime Today | `s` | Daily-counter payloads | Accumulated seconds the pump has been active today. |
 | `pump_runtime` | Total Pump Runtime | `s` | All Models | Total lifetime seconds the pump has been active. |
-| `water_purified_today` | Water Purified Today | `L` | All Models | Estimated volume of water filtered today (calculated). |
-| `water_purified_total` | Water Purified Total | `L` | All Models | Estimated lifetime volume of water filtered (calculated). |
+| `water_purified_today` | Water Purified Today | `L` | Daily-counter payloads | Estimated volume of water filtered today (calculated). |
 | `power` | Power | `W` | All Models | Estimated current power consumption in Watts. |
-| `energy_today` | Energy Today | `kWh` | All Models | Estimated electrical energy consumed today (calculated). |
-| `energy_today_wh` | Energy Today (Wh) | `Wh` | All Models | Estimated electrical energy consumed today in Watt-hours. |
+| `energy_today` | Energy Today | `kWh` | Daily-counter payloads | Estimated electrical energy consumed today (calculated). |
+| `energy_today_wh` | Energy Today (Wh) | `Wh` | Daily-counter payloads | Estimated electrical energy consumed today in Watt-hours. |
 | `filter_days_remaining` | Filter Days Remaining | `d` | All Models | Estimated days before filter replacement is required. |
 | `days_since_clean` | Days Since Cleaned | `d` | All Models | Days elapsed since the water fountain was last cleaned. |
 | `last_cleaned` | Last Cleaned | timestamp | All Models | Timestamp when the fountain was last cleaned (diagnostic). |
@@ -26,23 +25,22 @@ This document details every entity provided by the **ha-petkit** integration, in
 | `hardware_version` | Hardware Version | — | All Models | Device hardware revision string. |
 | `rssi` | RSSI | `dBm` | All Models | Signal strength of the Bluetooth connection. |
 
+Daily-counter sensors are available on CTW3 or when a generic CMD 210 response includes the optional 16-byte daily-runtime field. Older 12-byte responses expose these entities as unavailable instead of publishing misleading zero values.
+
 ### Derived Calculation Formulas
 
 #### 1. Water Purified Today (Liters)
-$$\text{Liters} = \frac{\text{Flow Rate (1.5 LPM)} \times \frac{\text{Pump Runtime Today (s)}}{3600}}{\text{Model Divisor}}$$
+$$\text{Liters} = \frac{\text{Flow Rate (L/min)} \times \frac{\text{Pump Runtime Today (s)}}{60}}{\text{Model Divisor}}$$
 
 Where:
-- **Flow Rate**: 1.5 LPM
+- **Flow Rate**: 1.3 LPM for `W5C`; 1.5 LPM for all other models
 - **Model Divisor**:
   - `CTW3`: 3.0
   - `W5C`: 1.0
-  - `W4X` / `W4XUVC`: 1.8
-  - `W5` / `W5N` / `CTW2`: 2.0
+  - `W4X`: 1.8
+  - `W4XUVC` / `W5` / `W5N` / `CTW2`: 2.0
 
-#### 2. Total Water Purified (Liters)
-$$\text{Liters} = \frac{\text{Flow Rate (LPM)} \times \frac{\text{Total Pump Runtime (s)}}{60}}{\text{Model Divisor}}$$
-
-#### 3. Energy Consumed Today (kWh)
+#### 2. Energy Consumed Today (kWh)
 $$\text{Energy (kWh)} = \frac{\text{Power (Watts)} \times \frac{\text{Pump Runtime Today (s)}}{3600}}{1000}$$
 
 Where:
@@ -50,7 +48,7 @@ Where:
   - `W5C`: 0.182 W
   - All other models: 0.75 W
 
-#### 4. Filter Days Remaining (Days)
+#### 3. Filter Days Remaining (Days)
 - **Normal Mode (Continuous)**:
   $$\text{Days} = \left\lceil \frac{\text{Filter Percent}}{100} \times 60 \right\rceil$$
 - **Smart Mode (Intermittent)**:
@@ -86,6 +84,7 @@ Where:
 ### Buttons
 - **`button.<device>_reset_filter`**: Resets the internal filter life counter back to 100% (CMD 222).
 - **`button.<device>_reset_clean`**: Resets the last cleaned timestamp counter back to zero days.
+- **`button.<device>_initialize_ctw3_settings`** (CTW3 only): Sets both detection flags to OFF and writes all settings using the current values or integration defaults. Use only when the detection flags are unknown: CMD 221 writes the full settings payload, and firmware 111 may not return the existing settings through CMD 211, so unread device settings can be replaced by defaults.
 
 ### Select
 - **`select.<device>_mode`**: Choose between operating modes `normal` (continuous pumping) and `smart` (scheduled work/sleep intervals).

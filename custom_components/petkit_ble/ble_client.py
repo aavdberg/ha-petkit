@@ -7,7 +7,8 @@ import contextlib
 import logging
 import math
 import struct
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from bleak import BleakClient
@@ -34,6 +35,7 @@ from .const import (
     DEFAULT_FLOW_DIVISOR,
     DEFAULT_FLOW_RATE_LPM,
     DEFAULT_POWER_COEFF_W,
+    DEFAULT_TIME_SYNC_OFFSET,
     FILTER_LIFE_NORMAL_DAYS,
     FILTER_LIFE_SMART_DAYS,
     FLOW_DIVISOR,
@@ -42,10 +44,11 @@ from .const import (
     FRAME_HEADER,
     FRAME_TYPE_SEND,
     GATT_SERIAL_NUMBER_UUID,
+    GENERIC_STATE_PAYLOAD_MIN_LEN,
     KNOWN_ALIASES,
     POWER_COEFF_W,
 )
-from .protocol import build_init_payload, build_time_sync_payload, parse_device_id
+from .protocol import auth_accepted, build_init_payload, build_time_sync_payload, require_device_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,6 +122,8 @@ class PetkitFountainData:
     # CTW3 battery working/sleep times (for settings write-back)
     battery_work_time: int = 0
     battery_sleep_time: int = 0
+    smart_inductive_switch: int | None = None
+    battery_inductive_switch: int | None = None
 
     # Raw CMD 210 payload as last received. Kept so the coordinator can log
     # a byte-by-byte diff between consecutive polls — a diagnostic aid for
@@ -167,11 +172,12 @@ class PetkitFountainData:
         """Return True when the fountain is powered from AC (mains).
 
         AC-only models (W4/W5/CTW2) are always mains-powered. Battery-capable
-        models (CTW3) report ``electric_status == 2`` when running on AC.
+        CTW3 models report 1 while charging on external power and 2 when the
+        battery is full; 0 means battery operation.
         """
         if not self.is_ctw3:
             return True
-        return self.electric_status == 2
+        return self.electric_status != 0
 
     @property
     def power_w(self) -> float:
@@ -219,9 +225,22 @@ class PetkitFountainData:
 class PetkitBleClient:
     """BLE client for Petkit water fountains implementing the Petkit protocol."""
 
-    def __init__(self, ble_device: BLEDevice) -> None:
-        """Initialise with a discovered BLE device."""
+    def __init__(
+        self,
+        ble_device: BLEDevice,
+        time_sync_offset: int = DEFAULT_TIME_SYNC_OFFSET,
+        *,
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
+        """Initialise with a discovered BLE device.
+
+        ``now_fn`` returns the current timezone-aware time used for the CMD 84
+        clock sync (pass Home Assistant's ``dt_util.now`` so the device uses
+        the configured HA timezone). Defaults to the system local time.
+        """
         self._device = ble_device
+        self._time_sync_offset = time_sync_offset
+        self._now_fn = now_fn
         self._client: BleakClient | None = None
         self._rx_buf: bytearray = bytearray()
         self._rx_queue: asyncio.Queue[bytes] = asyncio.Queue()
@@ -306,7 +325,8 @@ class PetkitBleClient:
         seq = self._next_seq()
         frame = self._build_frame(cmd, type_, seq, data)
         await self._client.write_gatt_char(BLE_WRITE_UUID, frame, response=False)
-        _LOGGER.debug("TX CMD %d: %s", cmd, frame.hex())
+        sensitive = cmd in (CMD_AUTH_VERIFY, CMD_DEVICE_INIT)
+        _LOGGER.debug("TX CMD %d: %s", cmd, "[redacted]" if sensitive else frame.hex())
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         log_timeout = _LOGGER.debug if quiet else _LOGGER.warning
@@ -322,7 +342,7 @@ class PetkitBleClient:
                 return None
             parsed = self._parse_frame(raw)
             if parsed is None:
-                _LOGGER.debug("Could not parse frame while waiting for CMD %d: %s", cmd, raw.hex())
+                _LOGGER.debug("Could not parse frame while waiting for CMD %d (%d bytes)", cmd, len(raw))
                 continue
             resp_cmd, _resp_type, _resp_seq, payload = parsed
             if resp_cmd != cmd:
@@ -332,7 +352,7 @@ class PetkitBleClient:
                     cmd,
                 )
                 continue
-            _LOGGER.debug("RX CMD %d: %s", cmd, raw.hex())
+            _LOGGER.debug("RX CMD %d: %s", cmd, "[redacted]" if sensitive else raw.hex())
             return payload
 
     # ------------------------------------------------------------------
@@ -453,13 +473,14 @@ class PetkitBleClient:
         payload_86 = await self._send_and_wait(CMD_AUTH_VERIFY, FRAME_TYPE_SEND, list(secret[:8]))
         await asyncio.sleep(AUTH_STEP_DELAY)
         if payload_86 is None or len(payload_86) == 0 or payload_86[0] != 1:
-            resp_hex = payload_86.hex() if payload_86 else "None"
-            raise RuntimeError(f"Authentication failed (CMD 86 response: {resp_hex})")
+            byte_count = len(payload_86) if payload_86 is not None else 0
+            raise RuntimeError(f"Authentication failed (CMD 86 response: {byte_count} bytes)")
 
         _LOGGER.debug("Authentication complete for %s", alias)
 
         # CMD 84 — set device time
-        time_bytes = build_time_sync_payload()
+        now = self._now_fn() if self._now_fn else None
+        time_bytes = build_time_sync_payload(now, self._time_sync_offset)
         await self._send_and_wait(CMD_SET_TIME, FRAME_TYPE_SEND, time_bytes)
         await asyncio.sleep(AUTH_STEP_DELAY)
 
@@ -584,6 +605,10 @@ class PetkitBleClient:
             data.do_not_disturb_switch = payload[8]
         if len(payload) >= 10:
             data.is_locked = payload[9]
+        if len(payload) >= 11:
+            data.smart_inductive_switch = payload[10]
+        if len(payload) >= 12:
+            data.battery_inductive_switch = payload[11]
         data.config_loaded = True
 
     @staticmethod
@@ -618,10 +643,28 @@ class PetkitBleClient:
         try:
             await self._connect()
             payload = await self._send_and_wait(CMD_GET_DEVICE_INFO, FRAME_TYPE_SEND, [])
-            if payload is None or len(payload) < 8:
-                return False, 0
-            device_id = parse_device_id(payload)
+            # Raises DeviceReplyMissing on a timeout: an unread device is NOT an
+            # uninitialised one, and the caller writes CMD 73 to the latter.
+            device_id = require_device_id(payload)
             return device_id != 0, device_id
+        finally:
+            await self.disconnect()
+
+    async def async_verify_secret(self, secret: bytes) -> bool:
+        """Connect and verify an existing secret without changing the pairing.
+
+        Adopts a fountain that is already bound (typically by the PetKit app) by
+        reusing its secret instead of re-pairing with CMD 73 -- which some firmware
+        ACKs with 0x01 and then silently discards. Returns True only when CMD 86
+        accepts the secret; connection errors propagate to the caller.
+        """
+        try:
+            await self._connect()
+            # CMD 213 first: the firmware disconnects on commands sent before it.
+            require_device_id(await self._send_and_wait(CMD_GET_DEVICE_INFO, FRAME_TYPE_SEND, []))
+            await asyncio.sleep(AUTH_STEP_DELAY)
+            # Raises DeviceReplyMissing on a timeout -- never reported as "rejected".
+            return auth_accepted(await self._send_and_wait(CMD_AUTH_VERIFY, FRAME_TYPE_SEND, list(secret[:8])))
         finally:
             await self.disconnect()
 
@@ -646,6 +689,58 @@ class PetkitBleClient:
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+
+    async def _async_read_state(self, data: PetkitFountainData) -> None:
+        """Read mandatory state and retain model inference for subsequent reads."""
+        # CMD 210 — device state
+        payload_210 = await self._send_and_wait(CMD_GET_STATE, FRAME_TYPE_SEND, [])
+        if payload_210 is None:
+            byte_count = len(payload_210) if payload_210 is not None else 0
+            raise RuntimeError(f"CMD 210 failed or response too short (got {byte_count} bytes)")
+
+        # Self-heal: when the stored alias is unknown (e.g. a MAC was
+        # baked into CONF_MODEL because the BLE local name was not
+        # available at config-flow time), infer the real model from
+        # the CMD 210 payload length. Generic devices return ≤18 bytes;
+        # CTW3 devices return ≥26 bytes (typically 30).
+        if data.alias not in KNOWN_ALIASES and len(payload_210) >= CTW3_STATE_PAYLOAD_MIN_LEN:
+            _LOGGER.warning(
+                "Inferring CTW3 alias from CMD 210 payload length %d "
+                "(stored alias %r is not a known model). The coordinator "
+                "will persist this correction to the config entry.",
+                len(payload_210),
+                data.alias,
+            )
+            data.alias = ALIAS_CTW3
+
+        min_payload_length = CTW3_STATE_PAYLOAD_MIN_LEN if data.alias in CTW3_ALIASES else GENERIC_STATE_PAYLOAD_MIN_LEN
+        if len(payload_210) < min_payload_length:
+            raise RuntimeError(
+                f"CMD 210 failed or response too short (got {len(payload_210)} bytes, "
+                f"expected at least {min_payload_length})"
+            )
+
+        if data.alias in CTW3_ALIASES:
+            self._parse_state_ctw3(data, payload_210)
+        else:
+            self._parse_state_generic(data, payload_210)
+
+    async def async_poll_state(
+        self,
+        alias: str,
+        secret: bytes | None,
+        previous_data: PetkitFountainData,
+    ) -> PetkitFountainData:
+        """Refresh only CMD 210 state while retaining full-poll metadata."""
+        data = replace(previous_data)
+        data.alias = alias
+        try:
+            await self._connect()
+            await self._authenticate(alias, secret)
+            await self._async_read_state(data)
+        finally:
+            await self.disconnect()
+        return data
 
     async def async_poll(
         self,
@@ -677,27 +772,7 @@ class PetkitBleClient:
                     data.firmware,
                 )
 
-            # CMD 210 — device state
-            payload_210 = await self._send_and_wait(CMD_GET_STATE, FRAME_TYPE_SEND, [])
-            if payload_210 is not None:
-                # Self-heal: when the stored alias is unknown (e.g. a MAC was
-                # baked into CONF_MODEL because the BLE local name was not
-                # available at config-flow time), infer the real model from
-                # the CMD 210 payload length. Generic devices return ≤18 bytes;
-                # CTW3 devices return ≥26 bytes (typically 30).
-                if data.alias not in KNOWN_ALIASES and len(payload_210) >= CTW3_STATE_PAYLOAD_MIN_LEN:
-                    _LOGGER.warning(
-                        "Inferring CTW3 alias from CMD 210 payload length %d "
-                        "(stored alias %r is not a known model). The coordinator "
-                        "will persist this correction to the config entry.",
-                        len(payload_210),
-                        data.alias,
-                    )
-                    data.alias = ALIAS_CTW3
-                if data.alias in CTW3_ALIASES:
-                    self._parse_state_ctw3(data, payload_210)
-                else:
-                    self._parse_state_generic(data, payload_210)
+            await self._async_read_state(data)
 
             # CMD 211 — device config (settings)
             # CTW3 firmware 111 is known to never reply to CMD 211, so we

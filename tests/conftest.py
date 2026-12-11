@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -52,6 +53,14 @@ for mod_name in _HA_STUBS:
         sys.modules[mod_name] = mod
 
 
+def _ha_callback(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Match Home Assistant's callback decorator in plain pytest runs."""
+    return func
+
+
+sys.modules["homeassistant.core"].callback = _ha_callback
+
+
 class StubEntity:
     """Stub base class for Home Assistant entity classes in plain pytest runs."""
 
@@ -80,6 +89,27 @@ class StubEntityDescription:
     suggested_display_precision: int | None = None
     entity_registry_enabled_default: bool = True
     mode: Any = None
+
+
+class StubConfigFlow:
+    """Minimal real class so config-flow logic remains directly testable."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__()
+
+
+class StubOptionsFlow:
+    """Minimal real base for the integration options flow."""
+
+
+sys.modules["homeassistant.config_entries"].ConfigFlow = StubConfigFlow
+sys.modules["homeassistant.config_entries"].OptionsFlow = StubOptionsFlow
+sys.modules["homeassistant.const"].CONF_ADDRESS = "address"
+sys.modules["bleak.exc"].BleakCharacteristicNotFoundError = type(
+    "BleakCharacteristicNotFoundError",
+    (Exception,),
+    {},
+)
 
 
 for module_key, class_name in [

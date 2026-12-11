@@ -3,22 +3,35 @@
 from __future__ import annotations
 
 import struct
-from unittest.mock import patch
+from datetime import UTC, datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
+from custom_components.petkit_ble.ble_client import (
+    PetkitBleClient,
+    PetkitFountainData,
+)
 from custom_components.petkit_ble.const import (
+    ALIAS_CTW3,
     FRAME_END,
     FRAME_HEADER,
     PETKIT_EPOCH_OFFSET,
 )
 from custom_components.petkit_ble.protocol import (
+    DeviceReplyMissing,
+    auth_accepted,
     build_change_mode_payload,
     build_ctw3_mode_payload,
     build_ctw3_select_mode_payload,
+    build_full_settings_payload,
     build_init_payload,
     build_settings_payload_ctw3,
     build_settings_payload_generic,
     build_time_sync_payload,
+    normalize_device_secret,
     parse_device_id,
+    require_device_id,
 )
 
 
@@ -35,21 +48,64 @@ class TestBuildTimeSyncPayload:
         result = build_time_sync_payload()
         assert result[0] == 0
 
-    def test_last_byte_thirteen(self) -> None:
-        """Last byte is always 13."""
-        result = build_time_sync_payload()
-        assert result[5] == 13
+    def test_timezone_byte_utc(self) -> None:
+        """Timezone byte is UTC offset + 12, so UTC encodes as 12."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+        assert build_time_sync_payload(now)[5] == 12
+
+    def test_timezone_byte_cet(self) -> None:
+        """CET (UTC+1) encodes as 13."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=1)))
+        assert build_time_sync_payload(now)[5] == 13
+
+    def test_timezone_byte_cest(self) -> None:
+        """CEST (UTC+2, summer time) encodes as 14."""
+        now = datetime(2026, 7, 15, 12, 0, tzinfo=timezone(timedelta(hours=2)))
+        assert build_time_sync_payload(now)[5] == 14
+
+    def test_timezone_byte_negative_offset(self) -> None:
+        """US Eastern (UTC-5) encodes as 7."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=-5)))
+        assert build_time_sync_payload(now)[5] == 7
+
+    def test_timezone_byte_clamped(self) -> None:
+        """Offsets outside UTC-12..UTC+14 are clamped to 0..26."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=-13)))
+        assert build_time_sync_payload(now)[5] == 0
+
+    def test_naive_datetime_uses_system_local(self) -> None:
+        """Naive or missing datetime falls back to a valid system-local offset."""
+        assert 0 <= build_time_sync_payload()[5] <= 26
+        assert 0 <= build_time_sync_payload(datetime(2026, 1, 15, 12, 0))[5] <= 26
 
     def test_seconds_encoding(self) -> None:
-        """Middle 4 bytes encode seconds since Petkit epoch, big-endian."""
-        fake_time = PETKIT_EPOCH_OFFSET + 0x01020304
-        with patch("custom_components.petkit_ble.protocol.time") as mock_time:
-            mock_time.time.return_value = fake_time
-            result = build_time_sync_payload()
-        assert result[1] == 0x01
-        assert result[2] == 0x02
-        assert result[3] == 0x03
-        assert result[4] == 0x04
+        """Middle 4 bytes encode seconds since Petkit epoch (UTC), big-endian."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now)
+        assert result[1:5] == [0x01, 0x02, 0x03, 0x04]
+
+    def test_seconds_independent_of_timezone(self) -> None:
+        """The same instant yields the same seconds regardless of timezone."""
+        instant = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+        local = instant.astimezone(timezone(timedelta(hours=2)))
+        assert build_time_sync_payload(instant)[1:5] == build_time_sync_payload(local)[1:5]
+
+    def test_time_sync_offset(self) -> None:
+        """A positive offset advances the timestamp sent to the device."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, 14_400)
+        assert result[1:5] == list((0x01020304 + 14_400).to_bytes(4, "big"))
+
+    def test_default_time_sync_offset_preserves_timestamp(self) -> None:
+        """An omitted offset preserves the existing timestamp payload."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        assert build_time_sync_payload(now) == build_time_sync_payload(now, 0)
+
+    def test_negative_time_sync_offset(self) -> None:
+        """A negative offset moves the device timestamp backwards."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, -3_600)
+        assert result[1:5] == list((0x01020304 - 3_600).to_bytes(4, "big"))
 
 
 class TestBuildInitPayload:
@@ -168,6 +224,8 @@ class TestBuildSettingsPayloadCTW3:
             led_brightness=8,
             dnd_enabled=1,
             child_lock=1,
+            smart_inductive_switch=1,
+            battery_inductive_switch=0,
         )
         assert result[0] == 5
         assert result[1] == 10
@@ -181,8 +239,51 @@ class TestBuildSettingsPayloadCTW3:
         assert result[7] == 8  # led_brightness
         assert result[8] == 1  # dnd_enabled
         assert result[9] == 1  # child_lock
-        assert result[10] == 0  # smart_inductive_switch
+        assert result[10] == 1  # smart_inductive_switch
         assert result[11] == 0  # battery_inductive_switch
+
+    def test_full_settings_payload_preserves_inductive_switches(self) -> None:
+        """Updating another setting must preserve both CTW3 detection flags."""
+        data = PetkitFountainData(
+            alias=ALIAS_CTW3,
+            smart_inductive_switch=1,
+            battery_inductive_switch=1,
+        )
+
+        result = build_full_settings_payload(data, led_brightness=5)
+
+        assert result[10:12] == [1, 1]
+
+    def test_full_settings_payload_requires_known_inductive_switches(self) -> None:
+        """Never build CMD 221 with default values for unknown CTW3 flags."""
+        data = PetkitFountainData(alias=ALIAS_CTW3, smart_inductive_switch=1)
+
+        assert build_full_settings_payload(data, led_brightness=5) is None
+
+    def test_config_parser_reads_inductive_switches(self) -> None:
+        """CMD 211 bytes 10 and 11 contain the CTW3 detection settings."""
+        data = PetkitFountainData(alias=ALIAS_CTW3)
+        payload = bytes([5, 10, 0, 60, 0, 30, 1, 5, 0, 0, 1, 1])
+
+        PetkitBleClient._parse_config_ctw3(data, payload)
+
+        assert data.smart_inductive_switch == 1
+        assert data.battery_inductive_switch == 1
+
+    def test_config_parser_keeps_missing_inductive_switches_unknown(self) -> None:
+        """A short CMD 211 response must not imply missing flag values are zero."""
+        data = PetkitFountainData(alias=ALIAS_CTW3)
+        PetkitBleClient._parse_config_ctw3(data, bytes([5, 10, 0, 60, 0, 30, 1, 5, 0, 0]))
+
+        assert data.config_loaded is True
+        assert data.smart_inductive_switch is None
+        assert data.battery_inductive_switch is None
+
+        partial = PetkitFountainData(alias=ALIAS_CTW3)
+        PetkitBleClient._parse_config_ctw3(partial, bytes([5, 10, 0, 60, 0, 30, 1, 5, 0, 0, 1]))
+
+        assert partial.smart_inductive_switch == 1
+        assert partial.battery_inductive_switch is None
 
     def test_real_device_payload_decoding(self) -> None:
         """Regression: payloads captured from a real CTW3.
@@ -270,6 +371,8 @@ class TestParseConfigCtw3:
                 led_brightness=6,
                 dnd_enabled=1,
                 child_lock=1,
+                smart_inductive_switch=1,
+                battery_inductive_switch=1,
             )
         )
         data = PetkitFountainData(alias="CTW3")
@@ -282,6 +385,8 @@ class TestParseConfigCtw3:
         assert data.led_switch == 1
         assert data.led_brightness == 6
         assert data.is_locked == 1
+        assert data.smart_inductive_switch == 1
+        assert data.battery_inductive_switch == 1
         assert data.config_loaded is True
 
 
@@ -289,9 +394,10 @@ class TestBuildModePayload:
     """Tests for mode payload builders."""
 
     def test_w5_mode_payload(self) -> None:
-        """W5 mode payload is [mode, submode]."""
-        assert build_change_mode_payload(1, 0) == [1, 0]
-        assert build_change_mode_payload(2, 1) == [2, 1]
+        """W5 mode payload is [power, mode]."""
+        assert build_change_mode_payload(1, 1) == [1, 1]
+        assert build_change_mode_payload(1, 2) == [1, 2]
+        assert build_change_mode_payload(0, 1) == [0, 1]
 
     def test_ctw3_mode_payload(self) -> None:
         """CTW3 mode payload is [power, suspend, mode]."""
@@ -313,9 +419,9 @@ class TestBuildCtw3SelectModePayload:
         """Selecting Normal => [1, 1, 1] (power on, pump active)."""
         assert build_ctw3_select_mode_payload(1) == [1, 1, 1]
 
-    def test_select_smart_always_sends_power_on_without_suspend(self) -> None:
-        """Selecting Smart => [1, 0, 2] (power on, timer-managed)."""
-        assert build_ctw3_select_mode_payload(2) == [1, 0, 2]
+    def test_select_smart_keeps_pump_running(self) -> None:
+        """Selecting Smart => [1, 1, 2]; suspend=0 would leave the fountain suspended."""
+        assert build_ctw3_select_mode_payload(2) == [1, 1, 2]
 
 
 class TestFrameFormat:
@@ -375,3 +481,98 @@ class TestFrameFormat:
         client = PetkitBleClient(MagicMock())
         frame = bytes([0x00, 0x00, 0x00, 210, 1, 0, 0, 0, FRAME_END])
         assert client._parse_frame(frame) is None
+
+
+class TestNormalizeDeviceSecret:
+    """Guard: a Petkit-issued 6-byte secret must be LEFT-padded to 8 bytes.
+
+    Petkit's servers issue a 6-byte secret (12 hex chars). This repo's own
+    secrets are a full 8 bytes and get right-padded by build_init_payload, so
+    reusing that convention for a Petkit-issued secret produces a payload the
+    device rejects.
+    """
+
+    def test_six_byte_secret_is_left_padded(self) -> None:
+        assert normalize_device_secret("1a2b3c4d5e6f") == bytes.fromhex("00001a2b3c4d5e6f")
+
+    def test_right_padding_is_a_different_payload(self) -> None:
+        """Positive control: right-padding (this repo's own convention) differs."""
+        right = (bytes.fromhex("1a2b3c4d5e6f") + b"\x00" * 8)[:8]
+        assert right == bytes.fromhex("1a2b3c4d5e6f0000"), "control: right-pad layout"
+        assert normalize_device_secret("1a2b3c4d5e6f") != right
+
+    def test_full_eight_byte_secret_is_unchanged(self) -> None:
+        assert normalize_device_secret("0011223344556677") == bytes.fromhex("0011223344556677")
+
+    def test_separators_and_case_are_ignored(self) -> None:
+        assert normalize_device_secret(" 1A:2B-3C 4D:5E:6F ") == bytes.fromhex("00001a2b3c4d5e6f")
+
+    def test_result_is_always_eight_bytes(self) -> None:
+        for value in ("1a2b3c4d5e6f", "0011223344556677"):
+            assert len(normalize_device_secret(value)) == 8
+
+    @pytest.mark.parametrize("bad", ["", "1a2b3c", "1a2b3c4d5e6f7", "zz2b3c4d5e6f", "1a2b3c4d5e6f778899", None])
+    def test_rejects_wrong_length_or_non_hex(self, bad: str | None) -> None:
+        with pytest.raises(ValueError):
+            normalize_device_secret(bad)  # type: ignore[arg-type]
+
+    def test_stored_hex_round_trips_through_the_coordinator(self) -> None:
+        """The flow stores secret.hex(); the coordinator does bytes.fromhex(stored)."""
+        secret = normalize_device_secret("1a2b3c4d5e6f")
+        assert bytes.fromhex(secret.hex()) == secret
+
+
+class TestNoReplyIsNotAnAnswer:
+    """Guard: a missing reply must never be read as a definitive answer.
+
+    Observed on a W4XUVC: the fountain was bound, a CMD 213 timed out, the flow
+    took that as "unbound" and wrote CMD 73, and the binding was gone. Each test
+    below pairs the old conflating behaviour (positive control) with the new.
+    """
+
+    def test_control_parse_device_id_conflates_no_reply_with_unbound(self) -> None:
+        """Positive control: the old reader returns the 'unbound' sentinel."""
+        assert parse_device_id(b"") == 0
+        assert parse_device_id(b"\x00\x01") == 0
+
+    @pytest.mark.parametrize("payload", [None, b"", b"\x00\x01\x02"])
+    def test_require_device_id_raises_on_missing_or_short_reply(self, payload: bytes | None) -> None:
+        with pytest.raises(DeviceReplyMissing):
+            require_device_id(payload)
+
+    def test_require_device_id_still_reports_a_real_zero(self) -> None:
+        """A genuine 8-byte zero id is an answer: the device IS unbound."""
+        assert require_device_id(bytes(8) + b"20260307W40704") == 0
+
+    def test_require_device_id_reads_a_bound_id(self) -> None:
+        payload = bytes.fromhex("0000000017d8d64c") + b"20260307W40704"
+        assert require_device_id(payload) == 400086604
+
+    @pytest.mark.parametrize("payload", [None, b""])
+    def test_auth_accepted_raises_on_no_reply(self, payload: bytes | None) -> None:
+        with pytest.raises(DeviceReplyMissing):
+            auth_accepted(payload)
+
+    def test_auth_accepted_reads_accept_and_reject(self) -> None:
+        assert auth_accepted(b"\x01") is True
+        assert auth_accepted(b"\x00") is False
+
+    def test_missing_reply_is_a_value_error(self) -> None:
+        """Callers catching ValueError (or Exception) still see it."""
+        assert issubclass(DeviceReplyMissing, ValueError)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [None, b"", b"\x00\x01\x02"])
+async def test_async_check_initialized_rejects_incomplete_device_id(payload: bytes | None) -> None:
+    """The async client propagates an unknown binding state and disconnects."""
+    client = PetkitBleClient(MagicMock())
+    client._connect = AsyncMock()
+    client._send_and_wait = AsyncMock(return_value=payload)
+    client.disconnect = AsyncMock()
+
+    with pytest.raises(DeviceReplyMissing):
+        await client.async_check_initialized()
+
+    client._send_and_wait.assert_awaited_once()
+    client.disconnect.assert_awaited_once()

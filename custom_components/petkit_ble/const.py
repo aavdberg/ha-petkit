@@ -87,10 +87,13 @@ KNOWN_ALIASES = {
 # return 12-18 bytes; CTW3 devices require at least 26 bytes for the CTW3
 # state parser to succeed, so only payloads of 26 bytes or more should infer
 # the CTW3 model.
+GENERIC_STATE_PAYLOAD_MIN_LEN = 12
 CTW3_STATE_PAYLOAD_MIN_LEN = 26
 
-# Poll interval in seconds
+# Poll intervals in seconds
+AC_POLL_INTERVAL = 10
 POLL_INTERVAL = 60
+FULL_POLL_INTERVAL = 60
 
 # Epoch offset: seconds from Unix epoch (1970) to Petkit epoch (2000-01-01 UTC)
 PETKIT_EPOCH_OFFSET = 946684800
@@ -98,13 +101,10 @@ PETKIT_EPOCH_OFFSET = 946684800
 # Flow rate and divisor per alias for water volume calculation
 FLOW_RATE_LPM: dict[str, float] = {
     ALIAS_W5C: 1.3,
-    ALIAS_W4X: 1.5,
-    ALIAS_W4XUVC: 1.5,
 }
 FLOW_DIVISOR: dict[str, float] = {
     ALIAS_W5C: 1.0,
     ALIAS_W4X: 1.8,
-    ALIAS_W4XUVC: 1.8,
     ALIAS_CTW3: 3.0,
 }
 DEFAULT_FLOW_RATE_LPM = 1.5
@@ -113,7 +113,6 @@ DEFAULT_FLOW_DIVISOR = 2.0
 # Power coefficient (watts) for energy calculation
 POWER_COEFF_W: dict[str, float] = {
     ALIAS_W5C: 0.182,
-    ALIAS_W4XUVC: 0.75,
 }
 DEFAULT_POWER_COEFF_W = 0.75
 
@@ -126,3 +125,5 @@ AUTH_STEP_DELAY = 0.3
 
 # Options
 CONF_DEBUG = "debug"
+CONF_TIME_SYNC_OFFSET = "time_sync_offset"
+DEFAULT_TIME_SYNC_OFFSET = 0
