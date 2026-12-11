@@ -47,10 +47,12 @@
       "init": {
         "title": "Petkit BLE opties",
         "data": {
-          "debug": "Debug-logging inschakelen"
+          "debug": "Debug-logging inschakelen",
+          "time_sync_offset": "Klokcorrectie (seconden)"
         },
         "data_description": {
-          "debug": "Log elk BLE-frame (TX/RX) en elke authenticatiestap. Handig voor het diagnosticeren van verbindingsproblemen. Schakel uit in productie."
+          "debug": "Log elk BLE-frame (TX/RX) en elke authenticatiestap. Handig voor het diagnosticeren van verbindingsproblemen. Schakel uit in productie.",
+          "time_sync_offset": "Pas de tijd aan die naar dit fonteintje wordt gestuurd. Positieve waarden zetten de klok vooruit; negatieve waarden terug. De normale waarde is 0 seconden. Wijzig dit alleen als LED- of Niet storen-schema's steeds te vroeg of te laat lopen."
         }
       }
     }
