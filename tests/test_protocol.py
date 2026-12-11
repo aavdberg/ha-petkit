@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import struct
-from unittest.mock import patch
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from custom_components.petkit_ble.ble_client import (
+    PetkitBleClient,
+    PetkitFountainData,
+)
 from custom_components.petkit_ble.const import (
+    ALIAS_CTW3,
     FRAME_END,
     FRAME_HEADER,
     PETKIT_EPOCH_OFFSET,
@@ -18,6 +23,7 @@ from custom_components.petkit_ble.protocol import (
     build_change_mode_payload,
     build_ctw3_mode_payload,
     build_ctw3_select_mode_payload,
+    build_full_settings_payload,
     build_init_payload,
     build_settings_payload_ctw3,
     build_settings_payload_generic,
@@ -41,21 +47,64 @@ class TestBuildTimeSyncPayload:
         result = build_time_sync_payload()
         assert result[0] == 0
 
-    def test_last_byte_thirteen(self) -> None:
-        """Last byte is always 13."""
-        result = build_time_sync_payload()
-        assert result[5] == 13
+    def test_timezone_byte_utc(self) -> None:
+        """Timezone byte is UTC offset + 12, so UTC encodes as 12."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+        assert build_time_sync_payload(now)[5] == 12
+
+    def test_timezone_byte_cet(self) -> None:
+        """CET (UTC+1) encodes as 13."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=1)))
+        assert build_time_sync_payload(now)[5] == 13
+
+    def test_timezone_byte_cest(self) -> None:
+        """CEST (UTC+2, summer time) encodes as 14."""
+        now = datetime(2026, 7, 15, 12, 0, tzinfo=timezone(timedelta(hours=2)))
+        assert build_time_sync_payload(now)[5] == 14
+
+    def test_timezone_byte_negative_offset(self) -> None:
+        """US Eastern (UTC-5) encodes as 7."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=-5)))
+        assert build_time_sync_payload(now)[5] == 7
+
+    def test_timezone_byte_clamped(self) -> None:
+        """Offsets outside UTC-12..UTC+14 are clamped to 0..26."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=-13)))
+        assert build_time_sync_payload(now)[5] == 0
+
+    def test_naive_datetime_uses_system_local(self) -> None:
+        """Naive or missing datetime falls back to a valid system-local offset."""
+        assert 0 <= build_time_sync_payload()[5] <= 26
+        assert 0 <= build_time_sync_payload(datetime(2026, 1, 15, 12, 0))[5] <= 26
 
     def test_seconds_encoding(self) -> None:
-        """Middle 4 bytes encode seconds since Petkit epoch, big-endian."""
-        fake_time = PETKIT_EPOCH_OFFSET + 0x01020304
-        with patch("custom_components.petkit_ble.protocol.time") as mock_time:
-            mock_time.time.return_value = fake_time
-            result = build_time_sync_payload()
-        assert result[1] == 0x01
-        assert result[2] == 0x02
-        assert result[3] == 0x03
-        assert result[4] == 0x04
+        """Middle 4 bytes encode seconds since Petkit epoch (UTC), big-endian."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now)
+        assert result[1:5] == [0x01, 0x02, 0x03, 0x04]
+
+    def test_seconds_independent_of_timezone(self) -> None:
+        """The same instant yields the same seconds regardless of timezone."""
+        instant = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+        local = instant.astimezone(timezone(timedelta(hours=2)))
+        assert build_time_sync_payload(instant)[1:5] == build_time_sync_payload(local)[1:5]
+
+    def test_time_sync_offset(self) -> None:
+        """A positive offset advances the timestamp sent to the device."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, 14_400)
+        assert result[1:5] == list((0x01020304 + 14_400).to_bytes(4, "big"))
+
+    def test_default_time_sync_offset_preserves_timestamp(self) -> None:
+        """An omitted offset preserves the existing timestamp payload."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        assert build_time_sync_payload(now) == build_time_sync_payload(now, 0)
+
+    def test_negative_time_sync_offset(self) -> None:
+        """A negative offset moves the device timestamp backwards."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, -3_600)
+        assert result[1:5] == list((0x01020304 - 3_600).to_bytes(4, "big"))
 
 
 class TestBuildInitPayload:
@@ -174,6 +223,8 @@ class TestBuildSettingsPayloadCTW3:
             led_brightness=8,
             dnd_enabled=1,
             child_lock=1,
+            smart_inductive_switch=1,
+            battery_inductive_switch=0,
         )
         assert result[0] == 5
         assert result[1] == 10
@@ -187,8 +238,51 @@ class TestBuildSettingsPayloadCTW3:
         assert result[7] == 8  # led_brightness
         assert result[8] == 1  # dnd_enabled
         assert result[9] == 1  # child_lock
-        assert result[10] == 0  # smart_inductive_switch
+        assert result[10] == 1  # smart_inductive_switch
         assert result[11] == 0  # battery_inductive_switch
+
+    def test_full_settings_payload_preserves_inductive_switches(self) -> None:
+        """Updating another setting must preserve both CTW3 detection flags."""
+        data = PetkitFountainData(
+            alias=ALIAS_CTW3,
+            smart_inductive_switch=1,
+            battery_inductive_switch=1,
+        )
+
+        result = build_full_settings_payload(data, led_brightness=5)
+
+        assert result[10:12] == [1, 1]
+
+    def test_full_settings_payload_requires_known_inductive_switches(self) -> None:
+        """Never build CMD 221 with default values for unknown CTW3 flags."""
+        data = PetkitFountainData(alias=ALIAS_CTW3, smart_inductive_switch=1)
+
+        assert build_full_settings_payload(data, led_brightness=5) is None
+
+    def test_config_parser_reads_inductive_switches(self) -> None:
+        """CMD 211 bytes 10 and 11 contain the CTW3 detection settings."""
+        data = PetkitFountainData(alias=ALIAS_CTW3)
+        payload = bytes([5, 10, 0, 60, 0, 30, 1, 5, 0, 0, 1, 1])
+
+        PetkitBleClient._parse_config_ctw3(data, payload)
+
+        assert data.smart_inductive_switch == 1
+        assert data.battery_inductive_switch == 1
+
+    def test_config_parser_keeps_missing_inductive_switches_unknown(self) -> None:
+        """A short CMD 211 response must not imply missing flag values are zero."""
+        data = PetkitFountainData(alias=ALIAS_CTW3)
+        PetkitBleClient._parse_config_ctw3(data, bytes([5, 10, 0, 60, 0, 30, 1, 5, 0, 0]))
+
+        assert data.config_loaded is True
+        assert data.smart_inductive_switch is None
+        assert data.battery_inductive_switch is None
+
+        partial = PetkitFountainData(alias=ALIAS_CTW3)
+        PetkitBleClient._parse_config_ctw3(partial, bytes([5, 10, 0, 60, 0, 30, 1, 5, 0, 0, 1]))
+
+        assert partial.smart_inductive_switch == 1
+        assert partial.battery_inductive_switch is None
 
     def test_real_device_payload_decoding(self) -> None:
         """Regression: payloads captured from a real CTW3.
@@ -276,6 +370,8 @@ class TestParseConfigCtw3:
                 led_brightness=6,
                 dnd_enabled=1,
                 child_lock=1,
+                smart_inductive_switch=1,
+                battery_inductive_switch=1,
             )
         )
         data = PetkitFountainData(alias="CTW3")
@@ -288,6 +384,8 @@ class TestParseConfigCtw3:
         assert data.led_switch == 1
         assert data.led_brightness == 6
         assert data.is_locked == 1
+        assert data.smart_inductive_switch == 1
+        assert data.battery_inductive_switch == 1
         assert data.config_loaded is True
 
 
@@ -295,9 +393,10 @@ class TestBuildModePayload:
     """Tests for mode payload builders."""
 
     def test_w5_mode_payload(self) -> None:
-        """W5 mode payload is [mode, submode]."""
-        assert build_change_mode_payload(1, 0) == [1, 0]
-        assert build_change_mode_payload(2, 1) == [2, 1]
+        """W5 mode payload is [power, mode]."""
+        assert build_change_mode_payload(1, 1) == [1, 1]
+        assert build_change_mode_payload(1, 2) == [1, 2]
+        assert build_change_mode_payload(0, 1) == [0, 1]
 
     def test_ctw3_mode_payload(self) -> None:
         """CTW3 mode payload is [power, suspend, mode]."""
@@ -319,9 +418,9 @@ class TestBuildCtw3SelectModePayload:
         """Selecting Normal => [1, 1, 1] (power on, pump active)."""
         assert build_ctw3_select_mode_payload(1) == [1, 1, 1]
 
-    def test_select_smart_always_sends_power_on_without_suspend(self) -> None:
-        """Selecting Smart => [1, 0, 2] (power on, timer-managed)."""
-        assert build_ctw3_select_mode_payload(2) == [1, 0, 2]
+    def test_select_smart_keeps_pump_running(self) -> None:
+        """Selecting Smart => [1, 1, 2]; suspend=0 would leave the fountain suspended."""
+        assert build_ctw3_select_mode_payload(2) == [1, 1, 2]
 
 
 class TestFrameFormat:

@@ -19,10 +19,18 @@
       },
       "confirm_repair": {
         "title": "Appareil déjà appairé",
-        "description": "**{name}** est déjà appairé — probablement avec l'application PetKit, ou avec une précédente configuration Home Assistant dont la clé secrète a été perdue. Pour le contrôler depuis Home Assistant, vous devez le ré-appairer avec une nouvelle clé secrète. Cela **remplace l'appairage existant** : l'application PetKit ne pourra plus se connecter tant que vous n'aurez pas réinitialisé la fontaine aux paramètres d'usine, et les deux ne peuvent pas la contrôler en même temps.",
+        "description": "**{name}** est déjà appairé — probablement avec l'application PetKit, ou avec une précédente configuration Home Assistant dont la clé secrète a été perdue. Utilisez la clé existante pour conserver cet appairage, ou ré-appairez avec une nouvelle clé. Le ré-appairage **remplace l'appairage existant** et empêche l'application PetKit de se connecter jusqu'à la réinitialisation de la fontaine. Un seul client BLE peut être connecté à la fois.",
         "menu_options": {
           "repair_confirm": "Ré-appairer maintenant (remplace l'appairage existant)",
-          "repair_cancel": "Annuler — laisser l'appareil intact"
+          "repair_cancel": "Annuler — laisser l'appareil intact",
+          "enter_secret": "Utiliser la clé existante de l'appareil (conserve l'appairage actuel)"
+        }
+      },
+      "enter_secret": {
+        "title": "Utiliser la clé existante",
+        "description": "Saisissez la clé secrète de **{name}** telle que PetKit la fournit — 12 caractères hexadécimaux (16 sont également acceptés). Il s'agit de la clé propre à l'appareil renvoyée par l'API cloud de PetKit ou affichée comme `secret:` dans les journaux de l'application. L'appairage est conservé, afin que l'application PetKit puisse se reconnecter lorsque Home Assistant est déconnecté. Un seul client BLE peut se connecter à la fontaine à la fois.",
+        "data": {
+          "device_secret": "Clé secrète de l'appareil"
         }
       }
     },
@@ -31,7 +39,9 @@
       "cannot_connect": "Impossible de se connecter à l'appareil. Assurez-vous qu'il est sous tension et à portée.",
       "unknown": "Une erreur inattendue est survenue.",
       "device_already_initialized": "L'appareil est déjà initialisé. Veuillez d'abord le réinitialiser aux paramètres d'usine (retirez le module de commande, maintenez le bouton d'alimentation enfoncé pendant 3 secondes jusqu'à ce que les LEDs clignotent).",
-      "init_failed": "Échec de l'initialisation de l'appareil. Veuillez réessayer."
+      "init_failed": "Échec de l'initialisation de l'appareil. Veuillez réessayer.",
+      "invalid_secret": "La fontaine a rejeté cette clé. Vérifiez qu'il s'agit de la clé de cet appareil et réessayez.",
+      "invalid_secret_format": "Saisissez la clé sous forme de 12 (ou 16) caractères hexadécimaux."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
@@ -47,10 +57,12 @@
       "init": {
         "title": "Options Petkit BLE",
         "data": {
-          "debug": "Activer le journal de débogage"
+          "debug": "Activer le journal de débogage",
+          "time_sync_offset": "Correction de l'horloge (secondes)"
         },
         "data_description": {
-          "debug": "Enregistre chaque trame BLE (TX/RX) et étape d'authentification. Utile pour diagnostiquer les problèmes de connexion. À désactiver en production."
+          "debug": "Enregistre chaque trame BLE (TX/RX) et étape d'authentification. Utile pour diagnostiquer les problèmes de connexion. À désactiver en production.",
+          "time_sync_offset": "Ajuste l'heure envoyée à cette fontaine. Les valeurs positives avancent l'horloge ; les valeurs négatives la reculent. La valeur normale est 0 seconde. Ne modifiez ce réglage que si les programmes LED ou Ne pas déranger sont systématiquement en avance ou en retard."
         }
       }
     }
@@ -86,7 +98,8 @@
       "uvc_active": {"name": "Stérilisation UVC active"}
     },
     "button": {
-      "reset_filter": {"name": "Réinitialiser le filtre"}
+      "reset_filter": {"name": "Réinitialiser le filtre"},
+      "initialize_ctw3_settings": {"name": "Initialiser les paramètres CTW3"}
     },
     "number": {
       "smart_work_minutes": {"name": "Temps de fonctionnement (Mode Intelligent)"},
@@ -114,7 +127,9 @@
       "power": {"name": "Alimentation"},
       "led": {"name": "LED"},
       "do_not_disturb": {"name": "Ne pas déranger"},
-      "child_lock": {"name": "Verrouillage enfant"}
+      "child_lock": {"name": "Verrouillage enfant"},
+      "smart_inductive_switch": {"name": "Détection en mode intelligent"},
+      "battery_inductive_switch": {"name": "Détection en mode batterie"}
     }
   }
 }

@@ -19,16 +19,16 @@
       },
       "confirm_repair": {
         "title": "Device Already Paired",
-        "description": "**{name}** is already paired — most likely with the PetKit app, or with a previous Home Assistant setup whose secret was lost. To control it from Home Assistant you must re-pair it with a new secret. This **overwrites the existing pairing**: the PetKit app won't connect until you factory reset the fountain, and the two can't control it at the same time.",
+        "description": "**{name}** is already paired — most likely with the PetKit app, or with a previous Home Assistant setup whose secret was lost. Use the existing secret to preserve that pairing, or re-pair with a new secret. Re-pairing **overwrites the existing pairing** and prevents the PetKit app from connecting until the fountain is factory reset. Only one BLE client can connect at a time.",
         "menu_options": {
           "repair_confirm": "Re-pair now (replaces the existing pairing)",
           "repair_cancel": "Cancel — leave the device untouched",
-          "enter_secret": "Use the device's existing secret (keeps the PetKit app working)"
+          "enter_secret": "Use the device's existing secret (keeps the current pairing)"
         }
       },
       "enter_secret": {
         "title": "Use the Existing Secret",
-        "description": "Enter **{name}**'s secret as PetKit reports it — 12 hexadecimal characters (16 are accepted too). It is PetKit's own per-device secret, returned by PetKit's cloud API or shown as `secret:` in the PetKit app's logs. Nothing is written to the fountain, so the PetKit app keeps working alongside Home Assistant.",
+        "description": "Enter **{name}**'s secret as PetKit reports it — 12 hexadecimal characters (16 are accepted too). It is PetKit's own per-device secret, returned by PetKit's cloud API or shown as `secret:` in the PetKit app's logs. The pairing is preserved, so the PetKit app can still connect when Home Assistant is disconnected. Only one BLE client can connect to the fountain at a time.",
         "data": {
           "device_secret": "Device secret"
         }
@@ -57,10 +57,12 @@
       "init": {
         "title": "Petkit BLE Options",
         "data": {
-          "debug": "Enable debug logging"
+          "debug": "Enable debug logging",
+          "time_sync_offset": "Clock correction (seconds)"
         },
         "data_description": {
-          "debug": "Log every BLE frame (TX/RX) and authentication step. Useful for diagnosing connection issues. Disable in production."
+          "debug": "Log every BLE frame (TX/RX) and authentication step. Useful for diagnosing connection issues. Disable in production.",
+          "time_sync_offset": "Adjust the time sent to this fountain. Positive values advance its clock; negative values move it back. The normal value is 0 seconds. Only change this if LED or Do Not Disturb schedules are consistently early or late."
         }
       }
     }
@@ -99,7 +101,8 @@
     },
     "button": {
       "reset_filter": {"name": "Reset Filter"},
-      "reset_clean": {"name": "Reset Clean Counter"}
+      "reset_clean": {"name": "Reset Clean Counter"},
+      "initialize_ctw3_settings": {"name": "Initialize CTW3 Settings"}
     },
     "number": {
       "smart_work_minutes": {"name": "Smart Mode Work Time"},
@@ -127,7 +130,9 @@
       "power": {"name": "Power"},
       "led": {"name": "LED"},
       "do_not_disturb": {"name": "Do Not Disturb"},
-      "child_lock": {"name": "Child Lock"}
+      "child_lock": {"name": "Child Lock"},
+      "smart_inductive_switch": {"name": "Smart Mode Detection"},
+      "battery_inductive_switch": {"name": "Battery Mode Detection"}
     }
   }
 }

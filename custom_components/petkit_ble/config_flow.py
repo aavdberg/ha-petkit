@@ -30,6 +30,8 @@ from .const import (
     CONF_DEVICE_SECRET,
     CONF_MODEL,
     CONF_NAME,
+    CONF_TIME_SYNC_OFFSET,
+    DEFAULT_TIME_SYNC_OFFSET,
     DOMAIN,
     PETKIT_NAME_PREFIXES,
 )
@@ -67,6 +69,15 @@ def _get_alias_from_name(name: str) -> str:
 def _is_petkit_device(name: str) -> bool:
     """Return True if the BLE name matches a known Petkit fountain prefix."""
     return any(name.startswith(prefix) for prefix in PETKIT_NAME_PREFIXES)
+
+
+def _show_init_error(flow: Any, name: str, error: str) -> ConfigFlowResult:
+    """Return a retryable initialization form without creating an entry."""
+    return flow.async_show_form(
+        step_id="init_device",
+        description_placeholders={"name": name},
+        errors={"base": error},
+    )
 
 
 class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -187,9 +198,8 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
 
         ble_device = async_ble_device_from_address(self.hass, address, connectable=True)
         if ble_device is None:
-            # Device not reachable — create entry without secret (legacy mode)
-            _LOGGER.warning("Device %s not reachable for init, creating entry without secret", name)
-            return self.async_create_entry(title=name, data=self._pending_data)
+            _LOGGER.warning("Device %s not reachable for init; nothing written", name)
+            return _show_init_error(self, name, "cannot_connect")
 
         client = PetkitBleClient(ble_device)
         try:
@@ -203,11 +213,7 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
             # -- and the old fallback created an entry with no secret that could
             # never authenticate. Ask for a retry instead; nothing is written.
             _LOGGER.warning("Could not read %s's binding state (%s); nothing written", name, err)
-            return self.async_show_form(
-                step_id="init_device",
-                description_placeholders={"name": name},
-                errors={"base": "cannot_connect"},
-            )
+            return _show_init_error(self, name, "cannot_connect")
 
         if initialized:
             # Device already bound (typically by the Petkit app). The firmware
@@ -237,9 +243,10 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_enter_secret(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Adopt an already-paired device by reusing its existing secret.
 
-        Nothing is written to the device, so the Petkit app keeps working with the
-        same secret. On firmware that ACKs CMD 73 but discards it, this is the only
-        way in -- re-pairing cannot succeed there.
+        The pairing is not changed, so the PetKit app remains paired with the
+        same secret. Only one client can use the device's BLE connection at a
+        time. On firmware that ACKs CMD 73 but discards it, this is the only way
+        in -- re-pairing cannot succeed there.
         """
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -306,7 +313,7 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class PetkitBleOptionsFlow(OptionsFlow):
-    """Handle options for Petkit BLE (e.g. enable debug logging)."""
+    """Handle options for Petkit BLE."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and handle the options form."""
@@ -316,7 +323,21 @@ class PetkitBleOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Optional(CONF_DEBUG): bool}),
-                self.config_entry.options or {CONF_DEBUG: False},
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_DEBUG): bool,
+                        vol.Optional(CONF_TIME_SYNC_OFFSET): vol.All(
+                            vol.Coerce(int),
+                            vol.Range(min=-86400, max=86400),
+                        ),
+                    }
+                ),
+                {
+                    CONF_DEBUG: self.config_entry.options.get(CONF_DEBUG, False),
+                    CONF_TIME_SYNC_OFFSET: self.config_entry.options.get(
+                        CONF_TIME_SYNC_OFFSET,
+                        DEFAULT_TIME_SYNC_OFFSET,
+                    ),
+                },
             ),
         )

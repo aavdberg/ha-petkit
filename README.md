@@ -25,8 +25,8 @@ Communicates directly over BLE — no cloud, no API token, no Petkit account req
 - **Select**: operating mode (Normal / Smart)
 - **Number**: Smart mode work & sleep duration (minutes), LED brightness (max 3 on CTW3, 10 on others), battery work & sleep duration in seconds (CTW3)
 - **Time**: Do Not Disturb (DND) start & end times, LED schedule start & end times (non-CTW3)
-- **Buttons**: reset filter, reset clean counter
-- **Switch**: power on/off
+- **Buttons**: reset filter, reset clean counter, pump on, pump off
+- **Switches**: power on/off; CTW3 smart-mode and battery-mode detection
 - **ESPHome Bluetooth proxy support** — works transparently via Home Assistant's native Bluetooth stack
 
 ## Documentation & Wiki
@@ -94,7 +94,7 @@ After installation, go to **Settings → Devices & Services → Add Integration 
 
 HA will scan for nearby Petkit fountains automatically. If none appear, enter the device's Bluetooth MAC address manually (found in the Petkit app or your router's ARP table).
 
-The integration polls the fountain every 60 seconds. Commands (pump on/off, filter reset) connect on demand and refresh the state immediately after.
+The integration polls the fountain every 10 seconds while it is on mains power and every 60 seconds on battery. Full device metadata is refreshed about once per minute; the faster cycles read only the changing state. Commands (pump on/off, filter reset) connect on demand and refresh the state immediately after.
 
 ## Dashboard
 
@@ -220,5 +220,3 @@ ruff format --check custom_components/
 # Auto-fix issues
 ruff check --fix custom_components/
 ```
-
-
