@@ -108,6 +108,18 @@ async def test_state_only_poll_preserves_full_poll_metadata(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [None, b"", bytes(11)], ids=["missing", "empty", "truncated"])
+async def test_generic_poll_rejects_incomplete_state(poll_client: PetkitBleClient, payload: bytes | None) -> None:
+    """A failed generic state read must not publish stale or default readings."""
+    set_state_response(poll_client, payload)
+
+    with pytest.raises(RuntimeError, match="CMD 210"):
+        await poll_client.async_poll(ALIAS_W5)
+
+    poll_client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_state_only_poll_rejects_missing_generic_state(poll_client: PetkitBleClient) -> None:
     """A lightweight poll must not publish the previous state as a new success."""
     set_state_response(poll_client, None)

@@ -87,6 +87,7 @@ KNOWN_ALIASES = {
 # return 12-18 bytes; CTW3 devices require at least 26 bytes for the CTW3
 # state parser to succeed, so only payloads of 26 bytes or more should infer
 # the CTW3 model.
+GENERIC_STATE_PAYLOAD_MIN_LEN = 12
 CTW3_STATE_PAYLOAD_MIN_LEN = 26
 
 # Poll intervals in seconds
