@@ -312,7 +312,8 @@ class PetkitBleClient:
         seq = self._next_seq()
         frame = self._build_frame(cmd, type_, seq, data)
         await self._client.write_gatt_char(BLE_WRITE_UUID, frame, response=False)
-        _LOGGER.debug("TX CMD %d: %s", cmd, frame.hex())
+        sensitive = cmd in (CMD_AUTH_VERIFY, CMD_DEVICE_INIT)
+        _LOGGER.debug("TX CMD %d: %s", cmd, "[redacted]" if sensitive else frame.hex())
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         log_timeout = _LOGGER.debug if quiet else _LOGGER.warning
@@ -328,7 +329,7 @@ class PetkitBleClient:
                 return None
             parsed = self._parse_frame(raw)
             if parsed is None:
-                _LOGGER.debug("Could not parse frame while waiting for CMD %d: %s", cmd, raw.hex())
+                _LOGGER.debug("Could not parse frame while waiting for CMD %d (%d bytes)", cmd, len(raw))
                 continue
             resp_cmd, _resp_type, _resp_seq, payload = parsed
             if resp_cmd != cmd:
@@ -338,7 +339,7 @@ class PetkitBleClient:
                     cmd,
                 )
                 continue
-            _LOGGER.debug("RX CMD %d: %s", cmd, raw.hex())
+            _LOGGER.debug("RX CMD %d: %s", cmd, "[redacted]" if sensitive else raw.hex())
             return payload
 
     # ------------------------------------------------------------------
@@ -459,8 +460,8 @@ class PetkitBleClient:
         payload_86 = await self._send_and_wait(CMD_AUTH_VERIFY, FRAME_TYPE_SEND, list(secret[:8]))
         await asyncio.sleep(AUTH_STEP_DELAY)
         if payload_86 is None or len(payload_86) == 0 or payload_86[0] != 1:
-            resp_hex = payload_86.hex() if payload_86 else "None"
-            raise RuntimeError(f"Authentication failed (CMD 86 response: {resp_hex})")
+            byte_count = len(payload_86) if payload_86 is not None else 0
+            raise RuntimeError(f"Authentication failed (CMD 86 response: {byte_count} bytes)")
 
         _LOGGER.debug("Authentication complete for %s", alias)
 
