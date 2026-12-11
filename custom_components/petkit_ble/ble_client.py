@@ -27,6 +27,8 @@ from .const import (
     CMD_GET_BATTERY,
     CMD_GET_CONFIG,
     CMD_GET_DEVICE_INFO,
+    CMD_GET_EXT_DND,
+    CMD_GET_EXT_LIGHT,
     CMD_GET_FIRMWARE,
     CMD_GET_STATE,
     CMD_SET_TIME,
@@ -48,7 +50,13 @@ from .const import (
     KNOWN_ALIASES,
     POWER_COEFF_W,
 )
-from .protocol import auth_accepted, build_init_payload, build_time_sync_payload, require_device_id
+from .protocol import (
+    auth_accepted,
+    build_init_payload,
+    build_time_sync_payload,
+    parse_extended_schedule_payload,
+    require_device_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -101,10 +109,14 @@ class PetkitFountainData:
     # DND schedule (from CMD 211 or CMD 216)
     dnd_start_minutes: int = 0  # minutes from midnight
     dnd_end_minutes: int = 0
+    dnd_schedule: tuple[tuple[int, int], ...] = ()
+    dnd_schedule_raw: bytes = b""
 
     # LED schedule (from CMD 211 or CMD 215)
     led_on_minutes: int = 0  # minutes from midnight
     led_off_minutes: int = 0
+    led_schedule: tuple[tuple[int, int], ...] = ()
+    led_schedule_raw: bytes = b""
 
     # Drink statistics
     drink_event_count: int = 0
@@ -725,6 +737,55 @@ class PetkitBleClient:
         else:
             self._parse_state_generic(data, payload_210)
 
+    async def _async_probe_extended_schedules(self, data: PetkitFountainData) -> None:
+        """Read extended schedule data without changing CTW3 configuration."""
+        if not data.is_ctw3:
+            return
+
+        probes = (
+            (CMD_GET_EXT_LIGHT, "light", "led_schedule_raw", "led_schedule"),
+            (CMD_GET_EXT_DND, "DND", "dnd_schedule_raw", "dnd_schedule"),
+        )
+        for command, label, raw_field, schedule_field in probes:
+            payload = await self._send_and_wait(
+                command,
+                FRAME_TYPE_SEND,
+                [],
+                timeout=2.0,
+                quiet=True,
+            )
+            if payload is None:
+                _LOGGER.debug("CTW3 CMD %d %s schedule probe returned no reply", command, label)
+                continue
+
+            try:
+                _config, slots = parse_extended_schedule_payload(payload)
+            except ValueError as err:
+                _LOGGER.debug(
+                    "CTW3 CMD %d %s schedule probe returned an unsupported payload (%d bytes, raw=%s): %s",
+                    command,
+                    label,
+                    len(payload),
+                    payload.hex(),
+                    err,
+                )
+                continue
+
+            setattr(data, raw_field, bytes(payload))
+            setattr(data, schedule_field, slots)
+            first_slot = slots[0] if slots else (0, 0)
+            if command == CMD_GET_EXT_LIGHT:
+                data.led_on_minutes, data.led_off_minutes = first_slot
+            else:
+                data.dnd_start_minutes, data.dnd_end_minutes = first_slot
+            _LOGGER.debug(
+                "CTW3 CMD %d %s schedule probe succeeded: slots=%s raw=%s",
+                command,
+                label,
+                slots,
+                payload.hex(),
+            )
+
     async def async_poll_state(
         self,
         alias: str,
@@ -787,6 +848,8 @@ class PetkitBleClient:
                     self._parse_config_ctw3(data, payload_211)
                 else:
                     self._parse_config_generic(data, payload_211)
+
+            await self._async_probe_extended_schedules(data)
 
             # CMD 66 — raw ADC voltage (2 bytes little-endian per protocol spec)
             payload_66 = await self._send_and_wait(CMD_GET_BATTERY, FRAME_TYPE_SEND, [0, 0])

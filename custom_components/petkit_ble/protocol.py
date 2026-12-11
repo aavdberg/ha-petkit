@@ -12,6 +12,35 @@ from .const import CTW3_ALIASES, DEFAULT_TIME_SYNC_OFFSET, PETKIT_EPOCH_OFFSET
 if TYPE_CHECKING:
     from .ble_client import PetkitFountainData
 
+_EXTENDED_SCHEDULE_HEADER_LEN = 6
+_EXTENDED_SCHEDULE_SLOT_LEN = 5
+
+
+def parse_extended_schedule_payload(payload: bytes) -> tuple[int, tuple[tuple[int, int], ...]]:
+    """Parse a CMD 215/216 extended schedule response."""
+    if len(payload) < _EXTENDED_SCHEDULE_HEADER_LEN:
+        raise ValueError(f"schedule payload is too short ({len(payload)} bytes)")
+
+    config = payload[0]
+    slot_count = payload[1]
+    expected_length = _EXTENDED_SCHEDULE_HEADER_LEN + slot_count * _EXTENDED_SCHEDULE_SLOT_LEN
+    if len(payload) != expected_length:
+        raise ValueError(
+            f"schedule payload length {len(payload)} does not match slot count "
+            f"{slot_count} (expected {expected_length})"
+        )
+
+    slots: list[tuple[int, int]] = []
+    for index in range(slot_count):
+        offset = _EXTENDED_SCHEDULE_HEADER_LEN + index * _EXTENDED_SCHEDULE_SLOT_LEN
+        start_minutes = int.from_bytes(payload[offset : offset + 2], "big")
+        end_minutes = int.from_bytes(payload[offset + 2 : offset + 4], "big")
+        if start_minutes >= 1440 or end_minutes >= 1440:
+            raise ValueError(f"slot {index} has out-of-range minutes ({start_minutes}, {end_minutes})")
+        slots.append((start_minutes, end_minutes))
+
+    return config, tuple(slots)
+
 
 def build_time_sync_payload(
     now: datetime | None = None,

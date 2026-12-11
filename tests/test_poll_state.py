@@ -14,9 +14,13 @@ from custom_components.petkit_ble.const import (
     CMD_GET_BATTERY,
     CMD_GET_CONFIG,
     CMD_GET_DEVICE_INFO,
+    CMD_GET_EXT_DND,
+    CMD_GET_EXT_LIGHT,
     CMD_GET_FIRMWARE,
     CMD_GET_STATE,
     CMD_SET_TIME,
+    CMD_WRITE_DND_SCHEDULE,
+    CMD_WRITE_LIGHT_SCHEDULE,
 )
 
 
@@ -128,3 +132,47 @@ async def test_state_only_poll_rejects_missing_generic_state(poll_client: Petkit
         await poll_client.async_poll_state(ALIAS_W5, bytes(8), PetkitFountainData(alias=ALIAS_W5))
 
     poll_client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_ctw3_full_poll_probes_extended_schedules(
+    poll_client: PetkitBleClient, sample_ctw3_state_payload: bytes
+) -> None:
+    """A CTW3 full poll reads schedules without sending write commands."""
+    light_payload = bytes.fromhex("010100000000003c02a800")
+    dnd_payload = bytes.fromhex("010100000000054001a400")
+    replies = {
+        CMD_GET_DEVICE_INFO: bytes(8),
+        CMD_AUTH_VERIFY: b"\x01",
+        CMD_GET_STATE: sample_ctw3_state_payload,
+        CMD_GET_EXT_LIGHT: light_payload,
+        CMD_GET_EXT_DND: dnd_payload,
+    }
+    poll_client._send_and_wait = AsyncMock(side_effect=lambda cmd, *args, **kwargs: replies.get(cmd))
+
+    data = await poll_client.async_poll(ALIAS_CTW3)
+
+    commands = [call.args[0] for call in poll_client._send_and_wait.await_args_list]
+    assert CMD_GET_EXT_LIGHT in commands
+    assert CMD_GET_EXT_DND in commands
+    assert CMD_WRITE_LIGHT_SCHEDULE not in commands
+    assert CMD_WRITE_DND_SCHEDULE not in commands
+    assert data.led_schedule == ((60, 680),)
+    assert data.dnd_schedule == ((1344, 420),)
+    assert data.led_schedule_raw == light_payload
+    assert data.dnd_schedule_raw == dnd_payload
+    poll_client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_generic_poll_does_not_probe_extended_schedules(
+    poll_client: PetkitBleClient, sample_generic_state_payload: bytes
+) -> None:
+    """Generic devices keep their existing CMD 211-based schedule path."""
+    set_state_response(poll_client, sample_generic_state_payload)
+
+    await poll_client.async_poll(ALIAS_W5)
+
+    commands = [call.args[0] for call in poll_client._send_and_wait.await_args_list]
+    assert CMD_GET_EXT_LIGHT not in commands
+    assert CMD_GET_EXT_DND not in commands
