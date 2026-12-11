@@ -76,7 +76,7 @@ async def test_explicit_secret_rejection_reports_invalid_secret(monkeypatch: pyt
     monkeypatch.setattr(config_flow, "async_ble_device_from_address", MagicMock(return_value=MagicMock()))
     monkeypatch.setattr(config_flow, "PetkitBleClient", MagicMock(return_value=client))
 
-    result = await flow.async_step_enter_secret({"device_secret": "1a2b3c4d5e6f"})
+    result = await flow.async_step_enter_secret({"device_secret": bytes(6).hex()})
 
     assert result == {"type": "form"}
     flow.async_create_entry.assert_not_called()
