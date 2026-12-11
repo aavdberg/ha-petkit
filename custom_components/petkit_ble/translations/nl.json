@@ -85,7 +85,8 @@
       "hardware_version": {"name": "Hardwareversie"},
       "rssi": {"name": "Signaalsterkte"},
       "drink_count": {"name": "Drinkgebeurtenissen vandaag"},
-      "state_tail_hex": {"name": "CTW3 statestaart (hex)"}
+      "state_tail_hex": {"name": "CTW3 statestaart (hex)"},
+      "module_status": {"name": "CTW3-module status"}
     },
     "binary_sensor": {
       "pump_running": {"name": "Pomp actief"},
@@ -97,7 +98,7 @@
       "on_ac_power": {"name": "Netstroom"},
       "low_battery": {"name": "Batterij bijna leeg"},
       "suspended": {"name": "Pomp gepauzeerd"},
-      "uvc_active": {"name": "UVC-sterilisatie"}
+      "uvc_active": {"name": "UVC-sterilisatie actief"}
     },
     "button": {
       "reset_filter": {"name": "Filter resetten"},

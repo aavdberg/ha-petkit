@@ -83,7 +83,8 @@
       "hardware_version": {"name": "Version matérielle"},
       "rssi": {"name": "Force du signal"},
       "drink_count": {"name": "Nombre de prises de boisson aujourd'hui"},
-      "state_tail_hex": {"name": "État final CTW3 (hex)"}
+      "state_tail_hex": {"name": "État final CTW3 (hex)"},
+      "module_status": {"name": "État du module CTW3"}
     },
     "binary_sensor": {
       "pump_running": {"name": "Pompe en fonctionnement"},

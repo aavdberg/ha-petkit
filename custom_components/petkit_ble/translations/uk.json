@@ -85,7 +85,8 @@
       "hardware_version": {"name": "Версія апаратного забезпечення"},
       "rssi": {"name": "Рівень сигналу"},
       "drink_count": {"name": "Випадки пиття сьогодні"},
-      "state_tail_hex": {"name": "Хвіст стану CTW3 (hex)"}
+      "state_tail_hex": {"name": "Хвіст стану CTW3 (hex)"},
+      "module_status": {"name": "Стан модуля CTW3"}
     },
     "binary_sensor": {
       "pump_running": {"name": "Насос працює"},
@@ -97,7 +98,7 @@
       "on_ac_power": {"name": "Мережеве живлення"},
       "low_battery": {"name": "Низький заряд батареї"},
       "suspended": {"name": "Насос призупинено"},
-      "uvc_active": {"name": "УФ-стерилізація"}
+      "uvc_active": {"name": "УФ-стерилізація активна"}
     },
     "button": {
       "reset_filter": {"name": "Скинути фільтр"},
