@@ -33,6 +33,13 @@ from .entity import PetkitBleEntity
 
 _LOGGER = logging.getLogger(__name__)
 
+_DAILY_COUNTER_MIN_LEN = 16
+
+
+def _has_daily_counters(d: PetkitFountainData) -> bool:
+    """True, if the firmware reports the pump's daily operating time."""
+    return d.is_ctw3 or len(d.raw_state) >= _DAILY_COUNTER_MIN_LEN
+
 
 @dataclass(frozen=True, kw_only=True)
 class PetkitSensorEntityDescription(SensorEntityDescription):
@@ -59,6 +66,7 @@ SENSOR_DESCRIPTIONS: tuple[PetkitSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.pump_runtime_today,
+        available_fn=_has_daily_counters,
     ),
     PetkitSensorEntityDescription(
         key="pump_runtime",
@@ -96,6 +104,7 @@ SENSOR_DESCRIPTIONS: tuple[PetkitSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.VOLUME,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: round(d.water_purified_today_liters, 3),
+        available_fn=_has_daily_counters,
     ),
     PetkitSensorEntityDescription(
         key="power",
@@ -114,6 +123,7 @@ SENSOR_DESCRIPTIONS: tuple[PetkitSensorEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=4,
         value_fn=lambda d: round(d.energy_today_kwh, 6),
+        available_fn=_has_daily_counters,
     ),
     PetkitSensorEntityDescription(
         key="energy_today_wh",
@@ -121,6 +131,7 @@ SENSOR_DESCRIPTIONS: tuple[PetkitSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
         suggested_display_precision=2,
         value_fn=lambda d: round(d.energy_today_wh, 3),
+        available_fn=_has_daily_counters,
     ),
     PetkitSensorEntityDescription(
         key="filter_days_remaining",

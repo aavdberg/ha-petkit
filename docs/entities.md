@@ -9,12 +9,12 @@ This document details every entity provided by the **ha-petkit** integration, in
 | Entity Key | Name | Unit | Device Support | Description |
 |---|---|---|---|---|
 | `filter_percent` | Filter Life | `%` | All Models | Remaining filter life percentage calculated from pump runtime. |
-| `pump_runtime_today` | Pump Runtime Today | `s` | All Models | Accumulated seconds the pump has been active today. |
+| `pump_runtime_today` | Pump Runtime Today | `s` | Daily-counter payloads | Accumulated seconds the pump has been active today. |
 | `pump_runtime` | Total Pump Runtime | `s` | All Models | Total lifetime seconds the pump has been active. |
-| `water_purified_today` | Water Purified Today | `L` | All Models | Estimated volume of water filtered today (calculated). |
+| `water_purified_today` | Water Purified Today | `L` | Daily-counter payloads | Estimated volume of water filtered today (calculated). |
 | `power` | Power | `W` | All Models | Estimated current power consumption in Watts. |
-| `energy_today` | Energy Today | `kWh` | All Models | Estimated electrical energy consumed today (calculated). |
-| `energy_today_wh` | Energy Today (Wh) | `Wh` | All Models | Estimated electrical energy consumed today in Watt-hours. |
+| `energy_today` | Energy Today | `kWh` | Daily-counter payloads | Estimated electrical energy consumed today (calculated). |
+| `energy_today_wh` | Energy Today (Wh) | `Wh` | Daily-counter payloads | Estimated electrical energy consumed today in Watt-hours. |
 | `filter_days_remaining` | Filter Days Remaining | `d` | All Models | Estimated days before filter replacement is required. |
 | `days_since_clean` | Days Since Cleaned | `d` | All Models | Days elapsed since the water fountain was last cleaned. |
 | `last_cleaned` | Last Cleaned | timestamp | All Models | Timestamp when the fountain was last cleaned (diagnostic). |
@@ -24,6 +24,8 @@ This document details every entity provided by the **ha-petkit** integration, in
 | `firmware` | Firmware Version | — | All Models | Device firmware version string. |
 | `hardware_version` | Hardware Version | — | All Models | Device hardware revision string. |
 | `rssi` | RSSI | `dBm` | All Models | Signal strength of the Bluetooth connection. |
+
+Daily-counter sensors are available on CTW3 or when a generic CMD 210 payload is at least 16 bytes long and includes the optional 4-byte runtime counter at offsets 12-15. Older 12-byte responses expose these entities as unavailable instead of publishing misleading zero values.
 
 ### Derived Calculation Formulas
 
