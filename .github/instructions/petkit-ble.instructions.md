@@ -125,7 +125,7 @@ CTW2   → CTW2
 
 ```
 ble_client.py    — BLE protocol, frame encode/decode, auth, state parsers, PetkitFountainData
-coordinator.py   — DataUpdateCoordinator (60s), secret load/save, RSSI
+coordinator.py   — DataUpdateCoordinator (10s AC / 60s battery), secret load/save, RSSI
 config_flow.py   — bluetooth auto-discovery + manual entry
 entity.py        — PetkitBleEntity base (CoordinatorEntity + DeviceInfo)
 sensor.py        — 10 diagnostic + measurement sensors

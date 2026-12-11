@@ -87,10 +87,13 @@ KNOWN_ALIASES = {
 # return 12-18 bytes; CTW3 devices require at least 26 bytes for the CTW3
 # state parser to succeed, so only payloads of 26 bytes or more should infer
 # the CTW3 model.
+GENERIC_STATE_PAYLOAD_MIN_LEN = 12
 CTW3_STATE_PAYLOAD_MIN_LEN = 26
 
-# Poll interval in seconds
+# Poll intervals in seconds
+AC_POLL_INTERVAL = 10
 POLL_INTERVAL = 60
+FULL_POLL_INTERVAL = 60
 
 # Epoch offset: seconds from Unix epoch (1970) to Petkit epoch (2000-01-01 UTC)
 PETKIT_EPOCH_OFFSET = 946684800

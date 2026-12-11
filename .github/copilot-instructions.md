@@ -27,7 +27,7 @@ custom_components/petkit_ble/
 ├── manifest.json        # BLE matchers, dependencies, version
 ├── const.py             # All constants: UUIDs, command IDs, aliases, flow rates, epoch offset
 ├── ble_client.py        # Full BLE protocol: auth, frame encode/decode, CMD parsing
-├── coordinator.py       # DataUpdateCoordinator; 60s poll via async_ble_device_from_address()
+├── coordinator.py       # Power-aware 10s/60s polling via async_ble_device_from_address()
 ├── config_flow.py       # async_step_bluetooth() (auto) + async_step_user() (manual/scan)
 ├── entity.py            # Base PetkitBleEntity(CoordinatorEntity) with DeviceInfo
 ├── sensor.py            # 10 sensors (filter %, pump runtime, water, energy, battery, RSSI, …)
@@ -136,7 +136,7 @@ kwh = power_w * pump_runtime_min / 60 / 1000
 
 - **`async_ble_device_from_address(hass, address, connectable=True)`** — transparently
   routes BLE connections through ESPHome Bluetooth proxies; no special proxy handling needed.
-- **`DataUpdateCoordinator`** — 60-second polling interval; raises `UpdateFailed` on errors.
+- **`DataUpdateCoordinator`** — 10-second state polling on mains, 60-second polling on battery, with full metadata refreshes once per minute; raises `UpdateFailed` on errors.
 - **`entry.runtime_data`** — stores the coordinator instance (modern HA pattern, HA 2024.1+).
 - **`async_step_bluetooth()`** — triggered automatically by HA when a matching BLE device
   is seen (matchers defined in `manifest.json` under the `bluetooth` key).

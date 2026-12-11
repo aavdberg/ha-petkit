@@ -7,7 +7,7 @@ import contextlib
 import logging
 import math
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from bleak import BleakClient
@@ -43,6 +43,7 @@ from .const import (
     FRAME_HEADER,
     FRAME_TYPE_SEND,
     GATT_SERIAL_NUMBER_UUID,
+    GENERIC_STATE_PAYLOAD_MIN_LEN,
     KNOWN_ALIASES,
     POWER_COEFF_W,
 )
@@ -170,11 +171,12 @@ class PetkitFountainData:
         """Return True when the fountain is powered from AC (mains).
 
         AC-only models (W4/W5/CTW2) are always mains-powered. Battery-capable
-        models (CTW3) report ``electric_status == 2`` when running on AC.
+        CTW3 models report 1 while charging on external power and 2 when the
+        battery is full; 0 means battery operation.
         """
         if not self.is_ctw3:
             return True
-        return self.electric_status == 2
+        return self.electric_status != 0
 
     @property
     def power_w(self) -> float:
@@ -659,29 +661,53 @@ class PetkitBleClient:
         """Read mandatory state and retain model inference for subsequent reads."""
         # CMD 210 — device state
         payload_210 = await self._send_and_wait(CMD_GET_STATE, FRAME_TYPE_SEND, [])
-        if data.alias in CTW3_ALIASES and (payload_210 is None or len(payload_210) < CTW3_STATE_PAYLOAD_MIN_LEN):
-            # A failed state read must not publish the dataclass defaults.
+        if payload_210 is None:
             byte_count = len(payload_210) if payload_210 is not None else 0
-            raise RuntimeError(f"CTW3 CMD 210 failed or response too short (got {byte_count} bytes)")
-        if payload_210 is not None:
-            # Self-heal: when the stored alias is unknown (e.g. a MAC was
-            # baked into CONF_MODEL because the BLE local name was not
-            # available at config-flow time), infer the real model from
-            # the CMD 210 payload length. Generic devices return ≤18 bytes;
-            # CTW3 devices return ≥26 bytes (typically 30).
-            if data.alias not in KNOWN_ALIASES and len(payload_210) >= CTW3_STATE_PAYLOAD_MIN_LEN:
-                _LOGGER.warning(
-                    "Inferring CTW3 alias from CMD 210 payload length %d "
-                    "(stored alias %r is not a known model). The coordinator "
-                    "will persist this correction to the config entry.",
-                    len(payload_210),
-                    data.alias,
-                )
-                data.alias = ALIAS_CTW3
-            if data.alias in CTW3_ALIASES:
-                self._parse_state_ctw3(data, payload_210)
-            else:
-                self._parse_state_generic(data, payload_210)
+            raise RuntimeError(f"CMD 210 failed or response too short (got {byte_count} bytes)")
+
+        # Self-heal: when the stored alias is unknown (e.g. a MAC was
+        # baked into CONF_MODEL because the BLE local name was not
+        # available at config-flow time), infer the real model from
+        # the CMD 210 payload length. Generic devices return ≤18 bytes;
+        # CTW3 devices return ≥26 bytes (typically 30).
+        if data.alias not in KNOWN_ALIASES and len(payload_210) >= CTW3_STATE_PAYLOAD_MIN_LEN:
+            _LOGGER.warning(
+                "Inferring CTW3 alias from CMD 210 payload length %d "
+                "(stored alias %r is not a known model). The coordinator "
+                "will persist this correction to the config entry.",
+                len(payload_210),
+                data.alias,
+            )
+            data.alias = ALIAS_CTW3
+
+        min_payload_length = CTW3_STATE_PAYLOAD_MIN_LEN if data.alias in CTW3_ALIASES else GENERIC_STATE_PAYLOAD_MIN_LEN
+        if len(payload_210) < min_payload_length:
+            raise RuntimeError(
+                f"CMD 210 failed or response too short (got {len(payload_210)} bytes, "
+                f"expected at least {min_payload_length})"
+            )
+
+        if data.alias in CTW3_ALIASES:
+            self._parse_state_ctw3(data, payload_210)
+        else:
+            self._parse_state_generic(data, payload_210)
+
+    async def async_poll_state(
+        self,
+        alias: str,
+        secret: bytes | None,
+        previous_data: PetkitFountainData,
+    ) -> PetkitFountainData:
+        """Refresh only CMD 210 state while retaining full-poll metadata."""
+        data = replace(previous_data)
+        data.alias = alias
+        try:
+            await self._connect()
+            await self._authenticate(alias, secret)
+            await self._async_read_state(data)
+        finally:
+            await self.disconnect()
+        return data
 
     async def async_poll(
         self,
