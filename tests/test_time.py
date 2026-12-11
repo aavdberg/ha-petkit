@@ -158,3 +158,42 @@ async def test_ctw3_zero_slot_schedule_cannot_be_written() -> None:
 
     assert not await coordinator.async_set_schedule_time("led_on_minutes", 30)
     assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_poll_cannot_enter_during_locked_schedule_write() -> None:
+    """A poll cannot publish stale data while a schedule update is in flight."""
+    data = PetkitFountainData(
+        alias=ALIAS_CTW3,
+        led_schedule_raw=bytes.fromhex("000100000000000005a0ff"),
+        led_schedule=((0, 1440),),
+    )
+    coordinator, _sent = _coordinator_for_schedule(data)
+    write_started = asyncio.Event()
+    allow_write = asyncio.Event()
+    allow_client = asyncio.Event()
+
+    async def blocked_write(command: int, payload: list[int]) -> bool:
+        write_started.set()
+        await allow_write.wait()
+        return True
+
+    async def blocked_client() -> None:
+        await allow_client.wait()
+
+    coordinator._async_send_command_locked = AsyncMock(side_effect=blocked_write)
+    coordinator._get_ble_client = AsyncMock(side_effect=blocked_client)
+
+    write_task = asyncio.create_task(coordinator.async_set_schedule_time("led_on_minutes", 30))
+    await write_started.wait()
+    poll_task = asyncio.create_task(coordinator._async_update_data())
+    await asyncio.sleep(0)
+
+    coordinator._get_ble_client.assert_not_awaited()
+    allow_write.set()
+    await write_task
+    await asyncio.sleep(0)
+    coordinator._get_ble_client.assert_awaited_once()
+    poll_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await poll_task

@@ -261,7 +261,10 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["base"] = "cannot_connect"
                 else:
                     try:
-                        accepted = await PetkitBleClient(ble_device).async_verify_secret(secret)
+                        accepted = await PetkitBleClient(ble_device).async_verify_secret(
+                            secret,
+                            self._pending_data[CONF_MODEL],
+                        )
                     except Exception:
                         _LOGGER.exception("Could not verify the secret for %s", address)
                         errors["base"] = "cannot_connect"

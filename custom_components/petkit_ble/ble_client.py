@@ -51,7 +51,6 @@ from .const import (
     POWER_COEFF_W,
 )
 from .protocol import (
-    auth_accepted,
     build_init_payload,
     build_time_sync_payload,
     parse_extended_schedule_payload,
@@ -662,21 +661,21 @@ class PetkitBleClient:
         finally:
             await self.disconnect()
 
-    async def async_verify_secret(self, secret: bytes) -> bool:
+    async def async_verify_secret(self, secret: bytes, alias: str = "") -> bool:
         """Connect and verify an existing secret without changing the pairing.
 
         Adopts a fountain that is already bound (typically by the PetKit app) by
         reusing its secret instead of re-pairing with CMD 73 -- which some firmware
         ACKs with 0x01 and then silently discards. Returns True only when CMD 86
-        accepts the secret; connection errors propagate to the caller.
+        accepts the secret and a complete CMD 210 state read succeeds;
+        connection errors propagate to the caller.
         """
         try:
             await self._connect()
-            # CMD 213 first: the firmware disconnects on commands sent before it.
-            require_device_id(await self._send_and_wait(CMD_GET_DEVICE_INFO, FRAME_TYPE_SEND, []))
-            await asyncio.sleep(AUTH_STEP_DELAY)
-            # Raises DeviceReplyMissing on a timeout -- never reported as "rejected".
-            return auth_accepted(await self._send_and_wait(CMD_AUTH_VERIFY, FRAME_TYPE_SEND, list(secret[:8])))
+            await self._authenticate(alias or "verify", secret)
+            data = PetkitFountainData(alias=alias)
+            await self._async_read_state(data)
+            return True
         finally:
             await self.disconnect()
 

@@ -92,6 +92,28 @@ class TestBuildTimeSyncPayload:
         local = instant.astimezone(timezone(timedelta(hours=2)))
         assert build_time_sync_payload(instant)[1:5] == build_time_sync_payload(local)[1:5]
 
+    @pytest.mark.parametrize(
+        ("offset_minutes", "expected_tz_byte", "timestamp_adjustment"),
+        [
+            (330, 18, -1800),
+            (345, 18, -900),
+            (-210, 8, 1800),
+        ],
+    )
+    def test_fractional_timezone_preserves_local_time(
+        self,
+        offset_minutes: int,
+        expected_tz_byte: int,
+        timestamp_adjustment: int,
+    ) -> None:
+        """The timestamp compensates when the protocol rounds a fractional offset."""
+        now = datetime(2026, 7, 15, 12, 0, tzinfo=timezone(timedelta(minutes=offset_minutes)))
+        payload = build_time_sync_payload(now)
+        expected_seconds = int(now.timestamp()) - PETKIT_EPOCH_OFFSET + timestamp_adjustment
+
+        assert payload[1:5] == list(expected_seconds.to_bytes(4, "big"))
+        assert payload[5] == expected_tz_byte
+
     def test_time_sync_offset(self) -> None:
         """A positive offset advances the timestamp sent to the device."""
         now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)

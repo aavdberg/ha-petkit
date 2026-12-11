@@ -176,3 +176,20 @@ async def test_generic_poll_does_not_probe_extended_schedules(
     commands = [call.args[0] for call in poll_client._send_and_wait.await_args_list]
     assert CMD_GET_EXT_LIGHT not in commands
     assert CMD_GET_EXT_DND not in commands
+
+
+@pytest.mark.asyncio
+async def test_verify_existing_secret_requires_complete_state_read() -> None:
+    """CMD 86 success alone must not validate an unusable stored secret."""
+    client = PetkitBleClient(MagicMock())
+    client._connect = AsyncMock()
+    client._authenticate = AsyncMock()
+    client._async_read_state = AsyncMock(side_effect=RuntimeError("CMD 210 missing"))
+    client.disconnect = AsyncMock()
+
+    with pytest.raises(RuntimeError, match="CMD 210"):
+        await client.async_verify_secret(bytes.fromhex("0123456789abcdef"), ALIAS_CTW3)
+
+    client._authenticate.assert_awaited_once_with(ALIAS_CTW3, bytes.fromhex("0123456789abcdef"))
+    client._async_read_state.assert_awaited_once()
+    client.disconnect.assert_awaited_once()
