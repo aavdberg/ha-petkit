@@ -270,6 +270,21 @@ The CTW3 (Eversweet 3 Pro) uses **CMD 211** (state) instead of CMD 210, with a 2
 CMD 230 (0xe6) extended state push notifications but never replies to CMD 211 requests.
 ha-petkit skips CMD 211 for CTW3 to avoid a 5-second timeout per poll.
 
+### CTW3 Extended Schedule Probe
+
+ha-petkit now performs read-only CTW3 probes for CMD 215 (light schedule) and
+CMD 216 (DND schedule) during full metadata polls. A valid response is parsed as:
+
+- byte 0: schedule config/mode
+- byte 1: number of slots
+- bytes 2-5: reserved
+- each slot: 2-byte start minute, 2-byte end minute, 1 reserved byte
+
+The probe stores parsed slots and raw payloads for diagnostics, but it never
+sends CMD 225 or CMD 226 and does not enable CTW3 time entities yet. This keeps
+the first beta safe while firmware 111 response support is being verified on
+physical devices.
+
 ### Authentication (ha-petkit approach)
 
 ha-petkit uses a **self-init** strategy with a random 8-byte secret:

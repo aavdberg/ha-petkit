@@ -31,6 +31,7 @@ from custom_components.petkit_ble.protocol import (
     build_time_sync_payload,
     normalize_device_secret,
     parse_device_id,
+    parse_extended_schedule_payload,
     require_device_id,
 )
 
@@ -106,6 +107,31 @@ class TestBuildTimeSyncPayload:
         now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
         result = build_time_sync_payload(now, -3_600)
         assert result[1:5] == list((0x01020304 - 3_600).to_bytes(4, "big"))
+
+
+class TestExtendedSchedulePayload:
+    """Tests for CTW3 schedule probe response parsing."""
+
+    def test_empty_schedule(self) -> None:
+        assert parse_extended_schedule_payload(b"\x01\x00\x00\x00\x00\x00") == (1, ())
+
+    def test_multiple_slots(self) -> None:
+        payload = bytes.fromhex("010200000000012c0244000348059f00")
+        assert parse_extended_schedule_payload(payload) == (1, ((300, 580), (840, 1439)))
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            b"",
+            bytes(5),
+            b"\x01\x01\x00\x00\x00\x00",
+            bytes.fromhex("01010000000005a0012c00"),
+            bytes.fromhex("010100000000025805a000"),
+        ],
+    )
+    def test_rejects_invalid_schedule_payload(self, payload: bytes) -> None:
+        with pytest.raises(ValueError):
+            parse_extended_schedule_payload(payload)
 
 
 class TestBuildInitPayload:
