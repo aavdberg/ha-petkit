@@ -75,14 +75,19 @@ class TestIsOnAcPower:
         data = PetkitFountainData(alias=ALIAS_W5, electric_status=0)
         assert data.is_on_ac_power is True
 
-    def test_ctw3_on_ac(self) -> None:
-        """CTW3 with electric_status == 2 is on AC."""
+    def test_ctw3_on_ac_while_charging(self) -> None:
+        """CTW3 with electric_status == 1 is on AC while charging."""
+        data = PetkitFountainData(alias=ALIAS_CTW3, electric_status=1)
+        assert data.is_on_ac_power is True
+
+    def test_ctw3_on_ac_with_full_battery(self) -> None:
+        """CTW3 with electric_status == 2 is on AC with a full battery."""
         data = PetkitFountainData(alias=ALIAS_CTW3, electric_status=2)
         assert data.is_on_ac_power is True
 
     def test_ctw3_on_battery(self) -> None:
-        """CTW3 with electric_status != 2 is on battery."""
-        data = PetkitFountainData(alias=ALIAS_CTW3, electric_status=1)
+        """CTW3 with electric_status == 0 is on battery."""
+        data = PetkitFountainData(alias=ALIAS_CTW3, electric_status=0)
         assert data.is_on_ac_power is False
 
 
@@ -105,9 +110,14 @@ class TestPowerW:
         assert data.power_w == 0.0
 
     def test_ctw3_on_battery(self) -> None:
-        """CTW3 running on battery (electric_status != 2) → 0 W from the mains."""
-        data = PetkitFountainData(alias=ALIAS_CTW3, running_status=1, electric_status=1)
+        """CTW3 running on battery (electric_status == 0) → 0 W from the mains."""
+        data = PetkitFountainData(alias=ALIAS_CTW3, running_status=1, electric_status=0)
         assert data.power_w == 0.0
+
+    def test_ctw3_running_on_ac_while_charging(self) -> None:
+        """CTW3 running on AC while charging → default coefficient."""
+        data = PetkitFountainData(alias=ALIAS_CTW3, running_status=1, electric_status=1)
+        assert data.power_w == pytest.approx(0.75)
 
     def test_ctw3_running_on_ac(self) -> None:
         """CTW3 running on AC → default coefficient."""

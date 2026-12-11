@@ -30,12 +30,16 @@ if TYPE_CHECKING:
 
 from .ble_client import PetkitBleClient, PetkitFountainData
 from .const import (
+    AC_POLL_INTERVAL,
     CMD_WRITE_SETTINGS,
     CONF_ADDRESS,
     CONF_DEVICE_SECRET,
     CONF_MODEL,
     CONF_NAME,
+    CONF_TIME_SYNC_OFFSET,
+    DEFAULT_TIME_SYNC_OFFSET,
     DOMAIN,
+    FULL_POLL_INTERVAL,
     KNOWN_ALIASES,
     MODE_NORMAL,
     MODE_SMART,
@@ -170,6 +174,16 @@ def _reconcile_mode_into(
         _save_mode_state_into(store, new_mode)
 
     return new_mode
+
+
+def _full_poll_due(last_full_poll: float | None, now: float) -> bool:
+    """Return True when full device metadata should be refreshed."""
+    return last_full_poll is None or now - last_full_poll >= FULL_POLL_INTERVAL
+
+
+def _poll_interval_for(data: PetkitFountainData) -> int:
+    """Return the next polling interval based on the active power source."""
+    return AC_POLL_INTERVAL if data.is_on_ac_power else POLL_INTERVAL
 
 
 async def _load_mode_state_into(store: Any) -> int | None:
@@ -453,6 +467,7 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         # diff between consecutive polls (see _diff_state_bytes). Used as a
         # diagnostic aid for issue #65 (CTW3 detect_status offset unknown).
         self._prev_raw_state: bytes = b""
+        self._last_full_poll: float | None = None
 
         super().__init__(
             hass,
@@ -643,7 +658,8 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         if device is None:
             self._log_unreachable_diagnostics()
             return None
-        return PetkitBleClient(device)
+        time_sync_offset = self._config_entry.options.get(CONF_TIME_SYNC_OFFSET, DEFAULT_TIME_SYNC_OFFSET)
+        return PetkitBleClient(device, time_sync_offset=int(time_sync_offset))
 
     async def _async_update_data(self) -> PetkitFountainData:
         """Fetch the latest data from the fountain."""
@@ -652,10 +668,17 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
             if client is None:
                 raise UpdateFailed(f"Petkit fountain {self._name} ({self._address}) not reachable via Bluetooth")
             try:
-                data = await client.async_poll(self._alias, self._secret, initial_mode=self._mode_cache)
+                now = time.monotonic()
+                if self.data is None or _full_poll_due(self._last_full_poll, now):
+                    data = await client.async_poll(self._alias, self._secret, initial_mode=self._mode_cache)
+                    self._last_full_poll = time.monotonic()
+                else:
+                    data = await client.async_poll_state(self._alias, self._secret, self.data)
             except Exception as exc:
                 raise UpdateFailed(f"Error communicating with {self._name}: {exc}") from exc
             self._reconcile_settings(data)
+
+        self.update_interval = timedelta(seconds=_poll_interval_for(data))
 
         _LOGGER.debug(
             "Polled %s: power=%s mode=%s firmware=%s", self._name, data.power_status, data.mode, data.firmware

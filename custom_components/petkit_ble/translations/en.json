@@ -47,10 +47,12 @@
       "init": {
         "title": "Petkit BLE Options",
         "data": {
-          "debug": "Enable debug logging"
+          "debug": "Enable debug logging",
+          "time_sync_offset": "Clock correction (seconds)"
         },
         "data_description": {
-          "debug": "Log every BLE frame (TX/RX) and authentication step. Useful for diagnosing connection issues. Disable in production."
+          "debug": "Log every BLE frame (TX/RX) and authentication step. Useful for diagnosing connection issues. Disable in production.",
+          "time_sync_offset": "Adjust the time sent to this fountain. Positive values advance its clock; negative values move it back. The normal value is 0 seconds. Only change this if LED or Do Not Disturb schedules are consistently early or late."
         }
       }
     }
