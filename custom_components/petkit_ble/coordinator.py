@@ -35,6 +35,8 @@ from .const import (
     CONF_DEVICE_SECRET,
     CONF_MODEL,
     CONF_NAME,
+    CONF_TIME_SYNC_OFFSET,
+    DEFAULT_TIME_SYNC_OFFSET,
     DOMAIN,
     KNOWN_ALIASES,
     MODE_NORMAL,
@@ -643,7 +645,8 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         if device is None:
             self._log_unreachable_diagnostics()
             return None
-        return PetkitBleClient(device)
+        time_sync_offset = self._config_entry.options.get(CONF_TIME_SYNC_OFFSET, DEFAULT_TIME_SYNC_OFFSET)
+        return PetkitBleClient(device, time_sync_offset=int(time_sync_offset))
 
     async def _async_update_data(self) -> PetkitFountainData:
         """Fetch the latest data from the fountain."""

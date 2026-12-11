@@ -6,19 +6,20 @@ import struct
 import time
 from typing import TYPE_CHECKING
 
-from .const import CTW3_ALIASES, PETKIT_EPOCH_OFFSET
+from .const import CTW3_ALIASES, DEFAULT_TIME_SYNC_OFFSET, PETKIT_EPOCH_OFFSET
 
 if TYPE_CHECKING:
     from .ble_client import PetkitFountainData
 
 
-def build_time_sync_payload() -> list[int]:
+def build_time_sync_payload(time_sync_offset: int = DEFAULT_TIME_SYNC_OFFSET) -> list[int]:
     """Build the 6-byte payload for CMD 84 (set device time).
 
     Layout: [0, sec>>24, sec>>16, sec>>8, sec, 13]
-    where sec = seconds since the Petkit epoch (2000-01-01 UTC).
+    where sec = seconds since the Petkit epoch (2000-01-01 UTC), plus an
+    optional per-device correction.
     """
-    sec = int(time.time()) - PETKIT_EPOCH_OFFSET
+    sec = int(time.time()) - PETKIT_EPOCH_OFFSET + time_sync_offset
     return [
         0,
         (sec >> 24) & 0xFF,
@@ -160,12 +161,12 @@ def build_settings_payload_generic(
     ]
 
 
-def build_change_mode_payload(mode: int, submode: int = 0) -> list[int]:
-    """Build the payload for CMD 220 (change mode) for W5/CTW2 devices.
+def build_change_mode_payload(power: int, mode: int) -> list[int]:
+    """Build the payload for CMD 220 (change mode) for non-CTW3 devices.
 
-    Layout: [mode, submode]
+    Layout: [power, mode], matching bytes 0-1 of the CMD 210 response.
     """
-    return [mode, submode]
+    return [power, mode]
 
 
 def build_ctw3_mode_payload(power: int, suspend: int, mode: int) -> list[int]:
