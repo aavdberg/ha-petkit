@@ -705,67 +705,67 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
                 raise UpdateFailed(f"Error communicating with {self._name}: {exc}") from exc
             self._reconcile_settings(data)
 
-        self.update_interval = timedelta(seconds=_poll_interval_for(data))
+            self.update_interval = timedelta(seconds=_poll_interval_for(data))
 
-        _LOGGER.debug(
-            "Polled %s: power=%s mode=%s firmware=%s", self._name, data.power_status, data.mode, data.firmware
-        )
-
-        # Diagnostic: log changed bytes between consecutive CMD 210 polls.
-        # Only emitted when DEBUG logging is enabled. For CTW3, skip the
-        # noisy uptime/tick bytes 9..18 so the diff highlights semantic
-        # changes such as pet-detection events (issue #65). For W4/W5/CTW2
-        # the payload is only 12 bytes long and indices 9..11 carry
-        # meaningful state (pump_runtime tail, filter_percent,
-        # running_status) so we must not suppress them.
-        if _LOGGER.isEnabledFor(logging.DEBUG) and data.raw_state:
-            diff = _diff_state_bytes(
-                self._prev_raw_state,
-                data.raw_state,
-                noisy=_CTW3_NOISE_BYTES if data.is_ctw3 else frozenset(),
+            _LOGGER.debug(
+                "Polled %s: power=%s mode=%s firmware=%s", self._name, data.power_status, data.mode, data.firmware
             )
-            if diff:
-                _LOGGER.debug(
-                    "CMD 210 state diff for %s: %s",
-                    self._name,
-                    " ".join(f"byte[{i}]=0x{old:02x}->0x{new:02x}" for i, old, new in diff),
+
+            # Diagnostic: log changed bytes between consecutive CMD 210 polls.
+            # Only emitted when DEBUG logging is enabled. For CTW3, skip the
+            # noisy uptime/tick bytes 9..18 so the diff highlights semantic
+            # changes such as pet-detection events (issue #65). For W4/W5/CTW2
+            # the payload is only 12 bytes long and indices 9..11 carry
+            # meaningful state (pump_runtime tail, filter_percent,
+            # running_status) so we must not suppress them.
+            if _LOGGER.isEnabledFor(logging.DEBUG) and data.raw_state:
+                diff = _diff_state_bytes(
+                    self._prev_raw_state,
+                    data.raw_state,
+                    noisy=_CTW3_NOISE_BYTES if data.is_ctw3 else frozenset(),
                 )
-            self._prev_raw_state = data.raw_state
+                if diff:
+                    _LOGGER.debug(
+                        "CMD 210 state diff for %s: %s",
+                        self._name,
+                        " ".join(f"byte[{i}]=0x{old:02x}->0x{new:02x}" for i, old, new in diff),
+                    )
+                self._prev_raw_state = data.raw_state
 
-        self._mode_cache = _reconcile_mode_into(data, self._mode_cache, self._mode_store)
+            self._mode_cache = _reconcile_mode_into(data, self._mode_cache, self._mode_store)
 
-        # Self-heal persistence: if the BLE client inferred a corrected alias
-        # from the CMD 210 payload (e.g. when the original entry stored a MAC
-        # as CONF_MODEL), persist the corrected alias to the config entry so
-        # subsequent polls — and any switch/select writes — use the correct
-        # device model immediately.
-        if data.alias and data.alias != self._alias and data.alias in KNOWN_ALIASES:
-            _LOGGER.warning(
-                "Auto-correcting stored model for %s (%s): %r → %r. Persisting to config entry.",
-                self._name,
-                self._address,
-                self._alias,
-                data.alias,
-            )
-            self._alias = data.alias
-            self.hass.config_entries.async_update_entry(
-                self._config_entry,
-                data={**self._config_entry.data, CONF_MODEL: data.alias},
-            )
+            # Self-heal persistence: if the BLE client inferred a corrected alias
+            # from the CMD 210 payload (e.g. when the original entry stored a MAC
+            # as CONF_MODEL), persist the corrected alias to the config entry so
+            # subsequent polls — and any switch/select writes — use the correct
+            # device model immediately.
+            if data.alias and data.alias != self._alias and data.alias in KNOWN_ALIASES:
+                _LOGGER.warning(
+                    "Auto-correcting stored model for %s (%s): %r → %r. Persisting to config entry.",
+                    self._name,
+                    self._address,
+                    self._alias,
+                    data.alias,
+                )
+                self._alias = data.alias
+                self.hass.config_entries.async_update_entry(
+                    self._config_entry,
+                    data={**self._config_entry.data, CONF_MODEL: data.alias},
+                )
 
-        # Track drink events. Counter resets daily and persists across
-        # restarts. See ``_track_drink_event`` for full rationale.
-        await self._track_drink_event(data)
+            # Track drink events. Counter resets daily and persists across
+            # restarts. See ``_track_drink_event`` for full rationale.
+            await self._track_drink_event(data)
 
-        # Apply persistent cleaning guidance state
-        _apply_clean_state_into(self._clean_state, data)
+            # Apply persistent cleaning guidance state
+            _apply_clean_state_into(self._clean_state, data)
 
-        # RSSI from the most recent BLE advertisement (no connection required)
-        service_info = async_last_service_info(self.hass, self._address, connectable=False)
-        if service_info is not None:
-            data.rssi = service_info.rssi
+            # RSSI from the most recent BLE advertisement (no connection required)
+            service_info = async_last_service_info(self.hass, self._address, connectable=False)
+            if service_info is not None:
+                data.rssi = service_info.rssi
 
-        return data
+            return data
 
     def _reconcile_settings(self, data: PetkitFountainData) -> None:
         """Reconcile the settings cache with a freshly polled data object.

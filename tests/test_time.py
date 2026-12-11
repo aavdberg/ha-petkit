@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import time
+from datetime import UTC, datetime, time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -158,3 +159,63 @@ async def test_ctw3_zero_slot_schedule_cannot_be_written() -> None:
 
     assert not await coordinator.async_set_schedule_time("led_on_minutes", 30)
     assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_poll_cannot_enter_during_locked_schedule_write() -> None:
+    """A poll cannot publish stale data while post-processing is in flight."""
+    published_data = PetkitFountainData(
+        alias=ALIAS_CTW3,
+        led_schedule_raw=bytes.fromhex("000100000000000005a0ff"),
+        led_schedule=((0, 1440),),
+    )
+    coordinator, _sent = _coordinator_for_schedule(published_data)
+    coordinator._last_full_poll = None
+    coordinator._alias = ALIAS_CTW3
+    coordinator._secret = bytes(8)
+    coordinator._mode_cache = 1
+    coordinator._name = "test"
+    coordinator._address = "AA:BB:CC:DD:EE:FF"
+    coordinator._mode_store = MagicMock()
+    coordinator._config_entry = MagicMock()
+    coordinator._settings_cache = {}
+    coordinator._warned_no_config = False
+    coordinator._prev_raw_state = b""
+    coordinator._reconcile_settings = MagicMock()
+    coordinator.hass = MagicMock()
+
+    polled_data = PetkitFountainData(
+        alias=ALIAS_CTW3,
+        led_schedule_raw=bytes.fromhex("000100000000000005a0ff"),
+        led_schedule=((0, 1440),),
+        led_on_minutes=0,
+        led_off_minutes=1440,
+    )
+    client = MagicMock()
+    client.async_poll = AsyncMock(return_value=polled_data)
+    coordinator._get_ble_client = AsyncMock(return_value=client)
+
+    post_processing_started = asyncio.Event()
+    allow_post_processing = asyncio.Event()
+
+    async def blocked_post_processing(data: PetkitFountainData) -> None:
+        post_processing_started.set()
+        await allow_post_processing.wait()
+
+    coordinator._track_drink_event = AsyncMock(side_effect=blocked_post_processing)
+    coordinator._clean_state = SimpleNamespace(last_cleaned_iso=datetime.now(UTC).isoformat())
+
+    async def poll_and_publish() -> None:
+        coordinator.async_set_updated_data(await coordinator._async_update_data())
+
+    poll_task = asyncio.create_task(poll_and_publish())
+    await post_processing_started.wait()
+    write_task = asyncio.create_task(coordinator.async_set_schedule_time("led_on_minutes", 30))
+    await asyncio.sleep(0)
+    assert not write_task.done()
+
+    allow_post_processing.set()
+    await asyncio.gather(poll_task, write_task)
+
+    assert coordinator.data.led_on_minutes == 30
+    assert coordinator.data.led_schedule == ((30, 1440),)

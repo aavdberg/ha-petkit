@@ -88,9 +88,11 @@ def build_time_sync_payload(
         now = datetime.now().astimezone()
     elif now.tzinfo is None:
         now = now.astimezone()
-    sec = int(now.timestamp()) - PETKIT_EPOCH_OFFSET + time_sync_offset
     offset = now.utcoffset()
-    offset_hours = round(offset.total_seconds() / 3600) if offset is not None else 0
+    offset_seconds = int(offset.total_seconds()) if offset is not None else 0
+    offset_hours = round(offset_seconds / 3600)
+    fractional_offset = offset_seconds - offset_hours * 3600
+    sec = int(now.timestamp()) - PETKIT_EPOCH_OFFSET + time_sync_offset + fractional_offset
     # Valid real-world offsets are UTC-12 .. UTC+14 -> 0 .. 26
     tz_byte = max(0, min(26, offset_hours + 12))
     return [
@@ -117,6 +119,10 @@ def parse_device_id(payload: bytes) -> int:
 
 class DeviceReplyMissing(ValueError):
     """The device gave no usable reply, so its state is UNKNOWN -- not "no"."""
+
+
+class AuthenticationRejected(RuntimeError):
+    """The device replied to CMD 86 but rejected the supplied secret."""
 
 
 def require_device_id(payload: bytes | None) -> int:
