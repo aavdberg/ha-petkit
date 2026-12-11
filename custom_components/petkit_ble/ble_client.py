@@ -51,6 +51,8 @@ from .const import (
     POWER_COEFF_W,
 )
 from .protocol import (
+    AuthenticationRejected,
+    auth_accepted,
     build_init_payload,
     build_time_sync_payload,
     parse_extended_schedule_payload,
@@ -483,9 +485,8 @@ class PetkitBleClient:
             secret = bytes(8)  # zero secret for uninitialized devices
         payload_86 = await self._send_and_wait(CMD_AUTH_VERIFY, FRAME_TYPE_SEND, list(secret[:8]))
         await asyncio.sleep(AUTH_STEP_DELAY)
-        if payload_86 is None or len(payload_86) == 0 or payload_86[0] != 1:
-            byte_count = len(payload_86) if payload_86 is not None else 0
-            raise RuntimeError(f"Authentication failed (CMD 86 response: {byte_count} bytes)")
+        if not auth_accepted(payload_86):
+            raise AuthenticationRejected("Authentication failed (CMD 86 rejected)")
 
         _LOGGER.debug("Authentication complete for %s", alias)
 

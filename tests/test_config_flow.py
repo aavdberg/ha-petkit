@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.petkit_ble import config_flow
-from custom_components.petkit_ble.const import CONF_ADDRESS, CONF_NAME
-from custom_components.petkit_ble.protocol import DeviceReplyMissing
+from custom_components.petkit_ble.const import CONF_ADDRESS, CONF_MODEL, CONF_NAME
+from custom_components.petkit_ble.protocol import AuthenticationRejected, DeviceReplyMissing
 
 
 def _flow() -> config_flow.PetkitBleConfigFlow:
@@ -18,6 +18,7 @@ def _flow() -> config_flow.PetkitBleConfigFlow:
     flow._pending_data = {
         CONF_ADDRESS: "AA:BB:CC:DD:EE:FF",
         CONF_NAME: "Petkit_W4XUVC_test",
+        CONF_MODEL: "W4XUVC",
     }
     flow.async_show_form = MagicMock(return_value={"type": "form"})
     flow.async_create_entry = MagicMock()
@@ -64,3 +65,19 @@ async def test_missing_binding_reply_returns_retryable_form(monkeypatch: pytest.
         description_placeholders={"name": "Petkit_W4XUVC_test"},
         errors={"base": "cannot_connect"},
     )
+
+
+@pytest.mark.asyncio
+async def test_explicit_secret_rejection_reports_invalid_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A CMD 86 rejection is different from a connection failure."""
+    flow = _flow()
+    client = MagicMock()
+    client.async_verify_secret = AsyncMock(side_effect=AuthenticationRejected("rejected"))
+    monkeypatch.setattr(config_flow, "async_ble_device_from_address", MagicMock(return_value=MagicMock()))
+    monkeypatch.setattr(config_flow, "PetkitBleClient", MagicMock(return_value=client))
+
+    result = await flow.async_step_enter_secret({"device_secret": "1a2b3c4d5e6f"})
+
+    assert result == {"type": "form"}
+    flow.async_create_entry.assert_not_called()
+    assert flow.async_show_form.call_args.kwargs["errors"] == {"base": "invalid_secret"}

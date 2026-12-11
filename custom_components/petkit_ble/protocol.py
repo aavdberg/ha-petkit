@@ -121,6 +121,10 @@ class DeviceReplyMissing(ValueError):
     """The device gave no usable reply, so its state is UNKNOWN -- not "no"."""
 
 
+class AuthenticationRejected(RuntimeError):
+    """The device replied to CMD 86 but rejected the supplied secret."""
+
+
 def require_device_id(payload: bytes | None) -> int:
     """Read the device id from a CMD 213 reply, refusing to guess.
 

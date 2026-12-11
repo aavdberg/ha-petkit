@@ -35,7 +35,7 @@ from .const import (
     DOMAIN,
     PETKIT_NAME_PREFIXES,
 )
-from .protocol import normalize_device_secret
+from .protocol import AuthenticationRejected, normalize_device_secret
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -265,6 +265,8 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
                             secret,
                             self._pending_data[CONF_MODEL],
                         )
+                    except AuthenticationRejected:
+                        errors["base"] = "invalid_secret"
                     except Exception:
                         _LOGGER.exception("Could not verify the secret for %s", address)
                         errors["base"] = "cannot_connect"
