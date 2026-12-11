@@ -194,6 +194,15 @@ SENSOR_DESCRIPTIONS: tuple[PetkitSensorEntityDescription, ...] = (
         supported_fn=lambda d: d.is_ctw3,
         available_fn=lambda d: d.is_ctw3 and bool(d.state_tail),
     ),
+    PetkitSensorEntityDescription(
+        key="module_status",
+        translation_key="module_status",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda d: d.module_status,
+        supported_fn=lambda d: d.is_ctw3,
+        available_fn=lambda d: d.is_ctw3 and d.module_status is not None,
+    ),
 )
 
 

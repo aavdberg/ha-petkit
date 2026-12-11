@@ -85,7 +85,8 @@
       "hardware_version": {"name": "Hardware Version"},
       "rssi": {"name": "Signal Strength"},
       "drink_count": {"name": "Drink Events Today"},
-      "state_tail_hex": {"name": "CTW3 State Tail (hex)"}
+      "state_tail_hex": {"name": "CTW3 State Tail (hex)"},
+      "module_status": {"name": "CTW3 Module Status"}
     },
     "binary_sensor": {
       "pump_running": {"name": "Pump Running"},
@@ -97,7 +98,7 @@
       "on_ac_power": {"name": "AC Power"},
       "low_battery": {"name": "Low Battery"},
       "suspended": {"name": "Pump Suspended"},
-      "uvc_active": {"name": "UVC Sterilization"}
+      "uvc_active": {"name": "UVC Sterilization Active"}
     },
     "button": {
       "reset_filter": {"name": "Reset Filter"},

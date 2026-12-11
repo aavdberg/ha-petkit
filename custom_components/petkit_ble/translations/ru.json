@@ -85,7 +85,8 @@
       "hardware_version": { "name": "Версия платы" },
       "rssi": { "name": "Уровень сигнала" },
       "drink_count": { "name": "Подходов к воде за сегодня" },
-      "state_tail_hex": { "name": "Хвост кадра состояния CTW3 (hex)" }
+      "state_tail_hex": { "name": "Хвост кадра состояния CTW3 (hex)" },
+      "module_status": { "name": "Состояние модуля CTW3" }
     },
     "binary_sensor": {
       "pump_running": { "name": "Помпа" },
@@ -97,7 +98,7 @@
       "on_ac_power": { "name": "Питание от сети" },
       "low_battery": { "name": "Низкий заряд батареи" },
       "suspended": { "name": "Помпа приостановлена" },
-      "uvc_active": { "name": "УФ-стерилизация" }
+      "uvc_active": { "name": "УФ-стерилизация активна" }
     },
     "button": {
       "reset_filter": { "name": "Сбросить счётчик фильтра" },

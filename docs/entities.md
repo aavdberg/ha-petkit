@@ -24,6 +24,7 @@ This document details every entity provided by the **ha-petkit** integration, in
 | `firmware` | Firmware Version | — | All Models | Device firmware version string. |
 | `hardware_version` | Hardware Version | — | All Models | Device hardware revision string. |
 | `rssi` | RSSI | `dBm` | All Models | Signal strength of the Bluetooth connection. |
+| `module_status` | CTW3 Module Status | — | CTW3 Only, disabled by default | Raw module-status byte from CMD 210. Unavailable until a valid CTW3 state response is received. |
 
 Daily-counter sensors are available on CTW3 or when a generic CMD 210 payload is at least 16 bytes long and includes the optional 4-byte runtime counter at offsets 12-15. Older 12-byte responses expose these entities as unavailable instead of publishing misleading zero values.
 
@@ -69,7 +70,7 @@ Where:
 | `on_ac_power` | AC Power | CTW3 Only | `ON` when external AC adapter/charging power is plugged in. |
 | `low_battery` | Low Battery | CTW3 Only | `ON` when internal battery drops below critical level. |
 | `suspended` | Suspended | CTW3 Only | `ON` when device pumping schedule is suspended. |
-| `uvc_active` | UVC Active | CTW3 Only | `ON` when UV-C sterilization module is actively running. |
+| `uvc_active` | UVC Sterilization Active | CTW3 Only | Status only: `ON` when bit 0 of CMD 210 `module_status` is set. The entity is unavailable until valid CTW3 telemetry arrives. UV-C control is not implemented because no safe BLE write command has been verified. |
 
 ---
 

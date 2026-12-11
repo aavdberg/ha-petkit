@@ -97,7 +97,7 @@ class PetkitFountainData:
     supply_voltage_mv: int = 0
     battery_voltage_mv: int = 0
     battery_percent: int = 0
-    module_status: int = 0
+    module_status: int | None = None
 
     # CMD 211 config fields
     smart_time_on: int = 0  # minutes

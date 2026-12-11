@@ -46,6 +46,9 @@ class TestHasCapabilities:
         assert PetkitFountainData(alias=ALIAS_W4X).has_uvc is False
         assert PetkitFountainData(alias=ALIAS_W5).has_uvc is False
 
+    def test_module_status_is_unknown_before_state_read(self) -> None:
+        assert PetkitFountainData(alias=ALIAS_CTW3).module_status is None
+
 
 class TestIsPumpRunning:
     """Tests for is_pump_running property."""
