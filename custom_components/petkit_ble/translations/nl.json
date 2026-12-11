@@ -19,10 +19,18 @@
       },
       "confirm_repair": {
         "title": "Apparaat al gekoppeld",
-        "description": "**{name}** is al gekoppeld — waarschijnlijk met de PetKit-app, of met een eerdere Home Assistant-installatie waarvan het geheim verloren is gegaan. Om het vanuit Home Assistant te bedienen moet je het opnieuw koppelen met een nieuw geheim. Dit **overschrijft de bestaande koppeling**: de PetKit-app kan niet meer verbinden totdat je het apparaat terugzet naar fabrieksinstellingen, en beide kunnen het niet tegelijk bedienen.",
+        "description": "**{name}** is al gekoppeld — waarschijnlijk met de PetKit-app, of met een eerdere Home Assistant-installatie waarvan het geheim verloren is gegaan. Gebruik het bestaande geheim om de koppeling te behouden, of koppel opnieuw met een nieuw geheim. Opnieuw koppelen **overschrijft de bestaande koppeling** en voorkomt dat de PetKit-app verbinding maakt totdat het apparaat is gereset. Er kan maar één BLE-client tegelijk verbinding maken.",
         "menu_options": {
           "repair_confirm": "Nu opnieuw koppelen (vervangt de bestaande koppeling)",
-          "repair_cancel": "Annuleren — apparaat ongemoeid laten"
+          "repair_cancel": "Annuleren — apparaat ongemoeid laten",
+          "enter_secret": "Bestaand geheim gebruiken (behoudt de huidige koppeling)"
+        }
+      },
+      "enter_secret": {
+        "title": "Bestaand geheim gebruiken",
+        "description": "Voer het geheim van **{name}** in zoals PetKit dit rapporteert — 12 hexadecimale tekens (16 worden ook geaccepteerd). Dit is het eigen apparaat­geheim van PetKit uit de cloud-API of de `secret:`-logregel van de PetKit-app. De koppeling blijft behouden, zodat de PetKit-app kan verbinden zodra Home Assistant is losgekoppeld. Er kan maar één BLE-client tegelijk met het apparaat verbinden.",
+        "data": {
+          "device_secret": "Apparaatgeheim"
         }
       }
     },
@@ -31,7 +39,9 @@
       "cannot_connect": "Kan geen verbinding maken met het apparaat. Zorg dat het aan staat en binnen bereik is.",
       "unknown": "Er is een onverwachte fout opgetreden.",
       "device_already_initialized": "Apparaat is al geïnitialiseerd. Zet het eerst terug naar fabrieksinstellingen (verwijder de besturingsmodule, houd de aan/uit-knop 3 seconden ingedrukt tot de LED's knipperen).",
-      "init_failed": "Initialisatie van het apparaat is mislukt. Probeer het opnieuw."
+      "init_failed": "Initialisatie van het apparaat is mislukt. Probeer het opnieuw.",
+      "invalid_secret": "Het apparaat heeft dit geheim afgewezen. Controleer dat dit het geheim van dit apparaat is en probeer opnieuw.",
+      "invalid_secret_format": "Voer het geheim in als 12 (of 16) hexadecimale tekens."
     },
     "abort": {
       "already_configured": "Dit apparaat is al geconfigureerd.",
@@ -47,10 +57,12 @@
       "init": {
         "title": "Petkit BLE opties",
         "data": {
-          "debug": "Debug-logging inschakelen"
+          "debug": "Debug-logging inschakelen",
+          "time_sync_offset": "Klokcorrectie (seconden)"
         },
         "data_description": {
-          "debug": "Log elk BLE-frame (TX/RX) en elke authenticatiestap. Handig voor het diagnosticeren van verbindingsproblemen. Schakel uit in productie."
+          "debug": "Log elk BLE-frame (TX/RX) en elke authenticatiestap. Handig voor het diagnosticeren van verbindingsproblemen. Schakel uit in productie.",
+          "time_sync_offset": "Pas de tijd aan die naar dit fonteintje wordt gestuurd. Positieve waarden zetten de klok vooruit; negatieve waarden terug. De normale waarde is 0 seconden. Wijzig dit alleen als LED- of Niet storen-schema's steeds te vroeg of te laat lopen."
         }
       }
     }

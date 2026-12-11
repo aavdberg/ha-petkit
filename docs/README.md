@@ -22,7 +22,7 @@ The integration communicates directly with Petkit fountains over BLE without req
 ┌────────────────────────────────┐         Bluetooth (BLE)         ┌──────────────────────────┐
 │                                │ ──────────────────────────────> │ Petkit Water Fountain    │
 │  Home Assistant Core           │                                 │ (CTW3 / W5 / W4X / etc.) │
-│  (DataUpdateCoordinator 60s)   │ <────────────────────────────── │                          │
+│  (Coordinator 10s/60s adaptive)│ <────────────────────────────── │                          │
 │                                │   ESPHome BLE Proxy / Local     └──────────────────────────┘
 └────────────────────────────────┘   Bluetooth Adapter
 ```

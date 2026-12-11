@@ -94,7 +94,7 @@ After installation, go to **Settings → Devices & Services → Add Integration 
 
 HA will scan for nearby Petkit fountains automatically. If none appear, enter the device's Bluetooth MAC address manually (found in the Petkit app or your router's ARP table).
 
-The integration polls the fountain every 60 seconds. Commands (pump on/off, filter reset) connect on demand and refresh the state immediately after.
+The integration polls the fountain every 10 seconds while it is on mains power and every 60 seconds on battery. Full device metadata is refreshed about once per minute; the faster cycles read only the changing state. Commands (pump on/off, filter reset) connect on demand and refresh the state immediately after.
 
 ## Dashboard
 

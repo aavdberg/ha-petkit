@@ -120,7 +120,7 @@ FA FC FD <cmd:1> <type:1> <seq:1> <len_lo:1> <len_hi:1> [data:N] FB
 | Byte | Field | Values |
 |---|---|---|
 | 0 | powerStatus | 0=off, 1=on |
-| 1 | mode | 0=off, 1=normal, 2=smart |
+| 1 | mode | 1=normal, 2=smart; 0 after an off sent as `[0, 0]` |
 | 2 | nightNoDisturb | 0/1 |
 | 3 | breakdownWarning | 0/1 |
 | 4 | **lackWarning** | **0=OK, 1=LOW WATER** |
@@ -187,8 +187,8 @@ The `isLock` byte is only present on firmware versions that support it.
 ### Write Commands
 
 #### CMD 220 — Change Device Mode
-- **Request payload:** 2 bytes — `[mode, submode]`
-- **Modes:** 0=off, 1=normal, 2=smart
+- **Request payload:** 2 bytes — `[power, mode]`, matching bytes 0-1 of the CMD 210 response
+- **Values:** `[1, 1]`=on in normal mode, `[1, 2]`=on in smart mode, `[0, mode]`=off keeping the mode
 - **Response:** `data[0] == 0` indicates failure
 
 #### CMD 221 — Write All Settings
@@ -269,6 +269,22 @@ The CTW3 (Eversweet 3 Pro) uses **CMD 211** (state) instead of CMD 210, with a 2
 **CTW3 does NOT respond to CMD 211 (get settings).** The device sends unsolicited
 CMD 230 (0xe6) extended state push notifications but never replies to CMD 211 requests.
 ha-petkit skips CMD 211 for CTW3 to avoid a 5-second timeout per poll.
+
+### CTW3 Extended Schedule Probe
+
+ha-petkit now performs read-only CTW3 probes for CMD 215 (light schedule) and
+CMD 216 (DND schedule) during full metadata polls. A valid response is parsed as:
+
+- byte 0: schedule config/mode
+- byte 1: number of slots
+- bytes 2-5: reserved
+- each slot: 2-byte start minute, 2-byte end minute, 1 reserved byte
+
+Firmware 111 responses contain one 5-byte slot with a `0xff` trailing reserved
+byte. CMD 215 can use `1440` as the end-of-day sentinel (displayed as 00:00 by
+Home Assistant). CTW3 time entities become available after a valid CMD 215/216
+response and use CMD 225/226 for writes while preserving every other byte and
+slot from the latest read.
 
 ### Authentication (ha-petkit approach)
 

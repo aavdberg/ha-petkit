@@ -19,10 +19,18 @@
       },
       "confirm_repair": {
         "title": "Device Already Paired",
-        "description": "**{name}** is already paired — most likely with the PetKit app, or with a previous Home Assistant setup whose secret was lost. To control it from Home Assistant you must re-pair it with a new secret. This **overwrites the existing pairing**: the PetKit app won't connect until you factory reset the fountain, and the two can't control it at the same time.",
+        "description": "**{name}** is already paired — most likely with the PetKit app, or with a previous Home Assistant setup whose secret was lost. Use the existing secret to preserve that pairing, or re-pair with a new secret. Re-pairing **overwrites the existing pairing** and prevents the PetKit app from connecting until the fountain is factory reset. Only one BLE client can connect at a time.",
         "menu_options": {
           "repair_confirm": "Re-pair now (replaces the existing pairing)",
-          "repair_cancel": "Cancel — leave the device untouched"
+          "repair_cancel": "Cancel — leave the device untouched",
+          "enter_secret": "Use the device's existing secret (keeps the current pairing)"
+        }
+      },
+      "enter_secret": {
+        "title": "Use the Existing Secret",
+        "description": "Enter **{name}**'s secret as PetKit reports it — 12 hexadecimal characters (16 are accepted too). It is PetKit's own per-device secret, returned by PetKit's cloud API or shown as `secret:` in the PetKit app's logs. The pairing is preserved, so the PetKit app can still connect when Home Assistant is disconnected. Only one BLE client can connect to the fountain at a time.",
+        "data": {
+          "device_secret": "Device secret"
         }
       }
     },
@@ -31,7 +39,9 @@
       "cannot_connect": "Could not connect to the device. Make sure it is powered on and in range.",
       "unknown": "An unexpected error occurred.",
       "device_already_initialized": "Device is already initialized. Please factory reset it first (detach control module, hold power button 3 seconds until LEDs flash).",
-      "init_failed": "Failed to initialize the device. Please try again."
+      "init_failed": "Failed to initialize the device. Please try again.",
+      "invalid_secret": "The fountain rejected that secret. Check it is this device's secret and try again.",
+      "invalid_secret_format": "Enter the secret as 12 (or 16) hexadecimal characters."
     },
     "abort": {
       "already_configured": "This device is already configured.",
@@ -40,6 +50,21 @@
       "repair_failed": "Could not re-pair the device. Bring it closer and try again; if it keeps failing, factory reset it (detach control module, hold power button 3 seconds until LEDs flash), then re-add it.",
       "repair_cancelled": "Re-pairing cancelled. The device was left untouched.",
       "unsupported_device": "This device model may not be fully supported by this integration. Please report this issue on GitHub with your device model and logs."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Petkit BLE Options",
+        "data": {
+          "debug": "Enable debug logging",
+          "time_sync_offset": "Clock correction (seconds)"
+        },
+        "data_description": {
+          "debug": "Log every BLE frame (TX/RX) and authentication step. Useful for diagnosing connection issues. Disable in production.",
+          "time_sync_offset": "Adjust the time sent to this fountain. Positive values advance its clock; negative values move it back. The normal value is 0 seconds. Only change this if LED or Do Not Disturb schedules are consistently early or late."
+        }
+      }
     }
   },
   "entity": {

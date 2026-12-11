@@ -66,9 +66,13 @@ CTW2   → CTW2
 | 200 | `CMD_GET_FIRMWARE` | Read | payload[0]=hardware_version, payload[1]=firmware |
 | 210 | `CMD_GET_STATE` | Read | Device state (all models) |
 | 211 | `CMD_GET_CONFIG` | Read | Settings; requested for CTW3, but firmware 111 is known not to respond |
+| 215 | `CMD_GET_EXT_LIGHT` | Read | Extended light schedule probe; CTW3 support is being verified |
+| 216 | `CMD_GET_EXT_DND` | Read | Extended DND schedule probe; CTW3 support is being verified |
 | 221 | `CMD_WRITE_SETTINGS` | Write | 12-byte CTW3 settings payload; includes smart/battery detection flags |
+| 225 | `CMD_WRITE_LIGHT_SCHEDULE` | Write | Extended light schedule; do not use for CTW3 until read support is verified |
+| 226 | `CMD_WRITE_DND_SCHEDULE` | Write | Extended DND schedule; do not use for CTW3 until read support is verified |
 | 66  | `CMD_GET_BATTERY` | Read | Battery voltage (non-CTW3) |
-| 220 | `CMD_SET_MODE` | Write | [mode, 0]: 0=off, 1=normal, 2=smart |
+| 220 | `CMD_SET_MODE` | Write | [power, mode]: [1, 1]=normal, [1, 2]=smart, [0, mode]=off keeping the mode |
 | 222 | `CMD_RESET_FILTER` | Write | Empty payload; resets filter % to 100 |
 
 ## State Payload Layouts
@@ -125,7 +129,7 @@ CTW2   → CTW2
 
 ```
 ble_client.py    — BLE protocol, frame encode/decode, auth, state parsers, PetkitFountainData
-coordinator.py   — DataUpdateCoordinator (60s), secret load/save, RSSI
+coordinator.py   — DataUpdateCoordinator (10s AC / 60s battery), secret load/save, RSSI
 config_flow.py   — bluetooth auto-discovery + manual entry
 entity.py        — PetkitBleEntity base (CoordinatorEntity + DeviceInfo)
 sensor.py        — 10 diagnostic + measurement sensors

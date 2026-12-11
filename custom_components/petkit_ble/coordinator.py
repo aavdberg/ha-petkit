@@ -30,18 +30,28 @@ if TYPE_CHECKING:
 
 from .ble_client import PetkitBleClient, PetkitFountainData
 from .const import (
+    AC_POLL_INTERVAL,
+    CMD_WRITE_DND_SCHEDULE,
+    CMD_WRITE_LIGHT_SCHEDULE,
     CMD_WRITE_SETTINGS,
     CONF_ADDRESS,
     CONF_DEVICE_SECRET,
     CONF_MODEL,
     CONF_NAME,
+    CONF_TIME_SYNC_OFFSET,
+    DEFAULT_TIME_SYNC_OFFSET,
     DOMAIN,
+    FULL_POLL_INTERVAL,
     KNOWN_ALIASES,
     MODE_NORMAL,
     MODE_SMART,
     POLL_INTERVAL,
 )
-from .protocol import build_full_settings_payload
+from .protocol import (
+    build_full_settings_payload,
+    parse_extended_schedule_payload,
+    update_extended_schedule_payload,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,6 +89,12 @@ _SETTINGS_BYTE_FIELDS = frozenset(
         "battery_inductive_switch",
     }
 )
+_EXTENDED_SCHEDULE_FIELDS = {
+    "led_on_minutes": "led_schedule_raw",
+    "led_off_minutes": "led_schedule_raw",
+    "dnd_start_minutes": "dnd_schedule_raw",
+    "dnd_end_minutes": "dnd_schedule_raw",
+}
 
 # How long to wait for a connectable advertisement before giving up. The proxy
 # emits adverts every ~500ms, but it can be unavailable for a few seconds while
@@ -104,8 +120,16 @@ def _reconcile_settings_into(
     constructing a full coordinator (which inherits from
     ``DataUpdateCoordinator`` and is awkward to instantiate).
     """
+    if data.is_ctw3:
+        for field, raw_field in _EXTENDED_SCHEDULE_FIELDS.items():
+            if getattr(data, raw_field):
+                cache[field] = getattr(data, field)
+
     if data.config_loaded:
         for field in _SETTINGS_FIELDS:
+            raw_field = _EXTENDED_SCHEDULE_FIELDS.get(field)
+            if data.is_ctw3 and raw_field is not None and not getattr(data, raw_field):
+                continue
             value = getattr(data, field)
             if value is not None:
                 cache[field] = value
@@ -114,6 +138,9 @@ def _reconcile_settings_into(
         return warned
     if cache:
         for field, value in cache.items():
+            raw_field = _EXTENDED_SCHEDULE_FIELDS.get(field)
+            if data.is_ctw3 and raw_field is not None and getattr(data, raw_field):
+                continue
             setattr(data, field, value)
         data.config_loaded = True
         return warned
@@ -170,6 +197,16 @@ def _reconcile_mode_into(
         _save_mode_state_into(store, new_mode)
 
     return new_mode
+
+
+def _full_poll_due(last_full_poll: float | None, now: float) -> bool:
+    """Return True when full device metadata should be refreshed."""
+    return last_full_poll is None or now - last_full_poll >= FULL_POLL_INTERVAL
+
+
+def _poll_interval_for(data: PetkitFountainData) -> int:
+    """Return the next polling interval based on the active power source."""
+    return AC_POLL_INTERVAL if data.is_on_ac_power else POLL_INTERVAL
 
 
 async def _load_mode_state_into(store: Any) -> int | None:
@@ -453,6 +490,7 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         # diff between consecutive polls (see _diff_state_bytes). Used as a
         # diagnostic aid for issue #65 (CTW3 detect_status offset unknown).
         self._prev_raw_state: bytes = b""
+        self._last_full_poll: float | None = None
 
         super().__init__(
             hass,
@@ -643,7 +681,12 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         if device is None:
             self._log_unreachable_diagnostics()
             return None
-        return PetkitBleClient(device)
+        time_sync_offset = self._config_entry.options.get(CONF_TIME_SYNC_OFFSET, DEFAULT_TIME_SYNC_OFFSET)
+        return PetkitBleClient(
+            device,
+            time_sync_offset=int(time_sync_offset),
+            now_fn=dt_util.now,
+        )
 
     async def _async_update_data(self) -> PetkitFountainData:
         """Fetch the latest data from the fountain."""
@@ -652,70 +695,77 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
             if client is None:
                 raise UpdateFailed(f"Petkit fountain {self._name} ({self._address}) not reachable via Bluetooth")
             try:
-                data = await client.async_poll(self._alias, self._secret, initial_mode=self._mode_cache)
+                now = time.monotonic()
+                if self.data is None or _full_poll_due(self._last_full_poll, now):
+                    data = await client.async_poll(self._alias, self._secret, initial_mode=self._mode_cache)
+                    self._last_full_poll = time.monotonic()
+                else:
+                    data = await client.async_poll_state(self._alias, self._secret, self.data)
             except Exception as exc:
                 raise UpdateFailed(f"Error communicating with {self._name}: {exc}") from exc
             self._reconcile_settings(data)
 
-        _LOGGER.debug(
-            "Polled %s: power=%s mode=%s firmware=%s", self._name, data.power_status, data.mode, data.firmware
-        )
+            self.update_interval = timedelta(seconds=_poll_interval_for(data))
 
-        # Diagnostic: log changed bytes between consecutive CMD 210 polls.
-        # Only emitted when DEBUG logging is enabled. For CTW3, skip the
-        # noisy uptime/tick bytes 9..18 so the diff highlights semantic
-        # changes such as pet-detection events (issue #65). For W4/W5/CTW2
-        # the payload is only 12 bytes long and indices 9..11 carry
-        # meaningful state (pump_runtime tail, filter_percent,
-        # running_status) so we must not suppress them.
-        if _LOGGER.isEnabledFor(logging.DEBUG) and data.raw_state:
-            diff = _diff_state_bytes(
-                self._prev_raw_state,
-                data.raw_state,
-                noisy=_CTW3_NOISE_BYTES if data.is_ctw3 else frozenset(),
+            _LOGGER.debug(
+                "Polled %s: power=%s mode=%s firmware=%s", self._name, data.power_status, data.mode, data.firmware
             )
-            if diff:
-                _LOGGER.debug(
-                    "CMD 210 state diff for %s: %s",
-                    self._name,
-                    " ".join(f"byte[{i}]=0x{old:02x}->0x{new:02x}" for i, old, new in diff),
+
+            # Diagnostic: log changed bytes between consecutive CMD 210 polls.
+            # Only emitted when DEBUG logging is enabled. For CTW3, skip the
+            # noisy uptime/tick bytes 9..18 so the diff highlights semantic
+            # changes such as pet-detection events (issue #65). For W4/W5/CTW2
+            # the payload is only 12 bytes long and indices 9..11 carry
+            # meaningful state (pump_runtime tail, filter_percent,
+            # running_status) so we must not suppress them.
+            if _LOGGER.isEnabledFor(logging.DEBUG) and data.raw_state:
+                diff = _diff_state_bytes(
+                    self._prev_raw_state,
+                    data.raw_state,
+                    noisy=_CTW3_NOISE_BYTES if data.is_ctw3 else frozenset(),
                 )
-            self._prev_raw_state = data.raw_state
+                if diff:
+                    _LOGGER.debug(
+                        "CMD 210 state diff for %s: %s",
+                        self._name,
+                        " ".join(f"byte[{i}]=0x{old:02x}->0x{new:02x}" for i, old, new in diff),
+                    )
+                self._prev_raw_state = data.raw_state
 
-        self._mode_cache = _reconcile_mode_into(data, self._mode_cache, self._mode_store)
+            self._mode_cache = _reconcile_mode_into(data, self._mode_cache, self._mode_store)
 
-        # Self-heal persistence: if the BLE client inferred a corrected alias
-        # from the CMD 210 payload (e.g. when the original entry stored a MAC
-        # as CONF_MODEL), persist the corrected alias to the config entry so
-        # subsequent polls — and any switch/select writes — use the correct
-        # device model immediately.
-        if data.alias and data.alias != self._alias and data.alias in KNOWN_ALIASES:
-            _LOGGER.warning(
-                "Auto-correcting stored model for %s (%s): %r → %r. Persisting to config entry.",
-                self._name,
-                self._address,
-                self._alias,
-                data.alias,
-            )
-            self._alias = data.alias
-            self.hass.config_entries.async_update_entry(
-                self._config_entry,
-                data={**self._config_entry.data, CONF_MODEL: data.alias},
-            )
+            # Self-heal persistence: if the BLE client inferred a corrected alias
+            # from the CMD 210 payload (e.g. when the original entry stored a MAC
+            # as CONF_MODEL), persist the corrected alias to the config entry so
+            # subsequent polls — and any switch/select writes — use the correct
+            # device model immediately.
+            if data.alias and data.alias != self._alias and data.alias in KNOWN_ALIASES:
+                _LOGGER.warning(
+                    "Auto-correcting stored model for %s (%s): %r → %r. Persisting to config entry.",
+                    self._name,
+                    self._address,
+                    self._alias,
+                    data.alias,
+                )
+                self._alias = data.alias
+                self.hass.config_entries.async_update_entry(
+                    self._config_entry,
+                    data={**self._config_entry.data, CONF_MODEL: data.alias},
+                )
 
-        # Track drink events. Counter resets daily and persists across
-        # restarts. See ``_track_drink_event`` for full rationale.
-        await self._track_drink_event(data)
+            # Track drink events. Counter resets daily and persists across
+            # restarts. See ``_track_drink_event`` for full rationale.
+            await self._track_drink_event(data)
 
-        # Apply persistent cleaning guidance state
-        _apply_clean_state_into(self._clean_state, data)
+            # Apply persistent cleaning guidance state
+            _apply_clean_state_into(self._clean_state, data)
 
-        # RSSI from the most recent BLE advertisement (no connection required)
-        service_info = async_last_service_info(self.hass, self._address, connectable=False)
-        if service_info is not None:
-            data.rssi = service_info.rssi
+            # RSSI from the most recent BLE advertisement (no connection required)
+            service_info = async_last_service_info(self.hass, self._address, connectable=False)
+            if service_info is not None:
+                data.rssi = service_info.rssi
 
-        return data
+            return data
 
     def _reconcile_settings(self, data: PetkitFountainData) -> None:
         """Reconcile the settings cache with a freshly polled data object.
@@ -757,6 +807,53 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         """
         async with self._ble_lock:
             return await self._async_send_command_locked(cmd, data)
+
+    async def async_set_schedule_time(self, field_name: str, minutes: int) -> bool:
+        """Update one CTW3 extended schedule field under the BLE lock."""
+        if field_name not in _EXTENDED_SCHEDULE_FIELDS:
+            return False
+
+        async with self._ble_lock:
+            data = self.data
+            if data is None or not data.is_ctw3:
+                return False
+
+            is_light = field_name.startswith("led_")
+            raw_field = "led_schedule_raw" if is_light else "dnd_schedule_raw"
+            slots_field = "led_schedule" if is_light else "dnd_schedule"
+            raw_schedule = getattr(data, raw_field)
+            slots = getattr(data, slots_field)
+            if not raw_schedule or not slots:
+                _LOGGER.warning(
+                    "Cannot set %s because CTW3 schedule read support is not confirmed",
+                    field_name,
+                )
+                return False
+
+            is_end = field_name.endswith("_off_minutes") or field_name == "dnd_end_minutes"
+            encoded_minutes = 1440 if is_end and minutes == 0 else minutes
+            try:
+                payload = update_extended_schedule_payload(
+                    raw_schedule,
+                    start_minutes=None if is_end else encoded_minutes,
+                    end_minutes=encoded_minutes if is_end else None,
+                )
+            except ValueError as err:
+                _LOGGER.warning("Cannot update CTW3 schedule field %s: %s", field_name, err)
+                return False
+
+            command = CMD_WRITE_LIGHT_SCHEDULE if is_light else CMD_WRITE_DND_SCHEDULE
+            if not await self._async_send_command_locked(command, payload):
+                return False
+
+            _config, updated_slots = parse_extended_schedule_payload(bytes(payload))
+            setattr(data, raw_field, bytes(payload))
+            setattr(data, slots_field, updated_slots)
+            setattr(data, field_name, encoded_minutes)
+            self._settings_cache[field_name] = encoded_minutes
+            self._schedule_settings_save()
+            self.async_set_updated_data(data)
+            return True
 
     def _schedule_settings_save(self) -> None:
         """Schedule persisting the latest full settings snapshot."""

@@ -76,6 +76,8 @@ class TestReconcileSettingsInto:
         data.battery_sleep_time = 30
         data.smart_inductive_switch = 1
         data.battery_inductive_switch = 1
+        data.led_schedule_raw = bytes.fromhex("000000000000")
+        data.dnd_schedule_raw = bytes.fromhex("000000000000")
 
         warned = _reconcile_settings_into(data, cache, warned=False, name="x", address="y")
 
@@ -139,6 +141,32 @@ class TestReconcileSettingsInto:
         assert fresh.config_loaded is True
         # The cache is non-empty so no warning is emitted.
         assert warned is False
+
+    def test_extended_schedule_read_wins_over_stale_cache_after_failed_config_read(self) -> None:
+        cache = {
+            "led_on_minutes": 30,
+            "led_off_minutes": 1440,
+            "dnd_start_minutes": 1320,
+            "dnd_end_minutes": 360,
+        }
+        data = PetkitFountainData(alias=ALIAS_CTW3)
+        data.led_on_minutes = 120
+        data.led_off_minutes = 1380
+        data.dnd_start_minutes = 1260
+        data.dnd_end_minutes = 300
+        data.led_schedule_raw = bytes.fromhex("00010000000000780564ff")
+        data.dnd_schedule_raw = bytes.fromhex("00010000000004ec012cff")
+
+        _reconcile_settings_into(data, cache, warned=False, name="x", address="y")
+
+        assert data.led_on_minutes == 120
+        assert data.led_off_minutes == 1380
+        assert data.dnd_start_minutes == 1260
+        assert data.dnd_end_minutes == 300
+        assert cache["led_on_minutes"] == 120
+        assert cache["led_off_minutes"] == 1380
+        assert cache["dnd_start_minutes"] == 1260
+        assert cache["dnd_end_minutes"] == 300
 
     def test_failed_poll_without_cache_warns_once(self, caplog: pytest.LogCaptureFixture) -> None:
         cache: dict[str, int] = {}

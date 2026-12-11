@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import struct
-from unittest.mock import patch
+from datetime import UTC, datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 from custom_components.petkit_ble.ble_client import (
     PetkitBleClient,
@@ -16,6 +19,8 @@ from custom_components.petkit_ble.const import (
     PETKIT_EPOCH_OFFSET,
 )
 from custom_components.petkit_ble.protocol import (
+    DeviceReplyMissing,
+    auth_accepted,
     build_change_mode_payload,
     build_ctw3_mode_payload,
     build_ctw3_select_mode_payload,
@@ -24,7 +29,11 @@ from custom_components.petkit_ble.protocol import (
     build_settings_payload_ctw3,
     build_settings_payload_generic,
     build_time_sync_payload,
+    normalize_device_secret,
     parse_device_id,
+    parse_extended_schedule_payload,
+    require_device_id,
+    update_extended_schedule_payload,
 )
 
 
@@ -41,21 +50,120 @@ class TestBuildTimeSyncPayload:
         result = build_time_sync_payload()
         assert result[0] == 0
 
-    def test_last_byte_thirteen(self) -> None:
-        """Last byte is always 13."""
-        result = build_time_sync_payload()
-        assert result[5] == 13
+    def test_timezone_byte_utc(self) -> None:
+        """Timezone byte is UTC offset + 12, so UTC encodes as 12."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
+        assert build_time_sync_payload(now)[5] == 12
+
+    def test_timezone_byte_cet(self) -> None:
+        """CET (UTC+1) encodes as 13."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=1)))
+        assert build_time_sync_payload(now)[5] == 13
+
+    def test_timezone_byte_cest(self) -> None:
+        """CEST (UTC+2, summer time) encodes as 14."""
+        now = datetime(2026, 7, 15, 12, 0, tzinfo=timezone(timedelta(hours=2)))
+        assert build_time_sync_payload(now)[5] == 14
+
+    def test_timezone_byte_negative_offset(self) -> None:
+        """US Eastern (UTC-5) encodes as 7."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=-5)))
+        assert build_time_sync_payload(now)[5] == 7
+
+    def test_timezone_byte_clamped(self) -> None:
+        """Offsets outside UTC-12..UTC+14 are clamped to 0..26."""
+        now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=-13)))
+        assert build_time_sync_payload(now)[5] == 0
+
+    def test_naive_datetime_uses_system_local(self) -> None:
+        """Naive or missing datetime falls back to a valid system-local offset."""
+        assert 0 <= build_time_sync_payload()[5] <= 26
+        assert 0 <= build_time_sync_payload(datetime(2026, 1, 15, 12, 0))[5] <= 26
 
     def test_seconds_encoding(self) -> None:
-        """Middle 4 bytes encode seconds since Petkit epoch, big-endian."""
-        fake_time = PETKIT_EPOCH_OFFSET + 0x01020304
-        with patch("custom_components.petkit_ble.protocol.time") as mock_time:
-            mock_time.time.return_value = fake_time
-            result = build_time_sync_payload()
-        assert result[1] == 0x01
-        assert result[2] == 0x02
-        assert result[3] == 0x03
-        assert result[4] == 0x04
+        """Middle 4 bytes encode seconds since Petkit epoch (UTC), big-endian."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now)
+        assert result[1:5] == [0x01, 0x02, 0x03, 0x04]
+
+    def test_seconds_independent_of_timezone(self) -> None:
+        """The same instant yields the same seconds regardless of timezone."""
+        instant = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+        local = instant.astimezone(timezone(timedelta(hours=2)))
+        assert build_time_sync_payload(instant)[1:5] == build_time_sync_payload(local)[1:5]
+
+    @pytest.mark.parametrize(
+        ("offset_minutes", "expected_tz_byte", "timestamp_adjustment"),
+        [
+            (330, 18, -1800),
+            (345, 18, -900),
+            (-210, 8, 1800),
+        ],
+    )
+    def test_fractional_timezone_preserves_local_time(
+        self,
+        offset_minutes: int,
+        expected_tz_byte: int,
+        timestamp_adjustment: int,
+    ) -> None:
+        """The timestamp compensates when the protocol rounds a fractional offset."""
+        now = datetime(2026, 7, 15, 12, 0, tzinfo=timezone(timedelta(minutes=offset_minutes)))
+        payload = build_time_sync_payload(now)
+        expected_seconds = int(now.timestamp()) - PETKIT_EPOCH_OFFSET + timestamp_adjustment
+
+        assert payload[1:5] == list(expected_seconds.to_bytes(4, "big"))
+        assert payload[5] == expected_tz_byte
+
+    def test_time_sync_offset(self) -> None:
+        """A positive offset advances the timestamp sent to the device."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, 14_400)
+        assert result[1:5] == list((0x01020304 + 14_400).to_bytes(4, "big"))
+
+    def test_default_time_sync_offset_preserves_timestamp(self) -> None:
+        """An omitted offset preserves the existing timestamp payload."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        assert build_time_sync_payload(now) == build_time_sync_payload(now, 0)
+
+    def test_negative_time_sync_offset(self) -> None:
+        """A negative offset moves the device timestamp backwards."""
+        now = datetime.fromtimestamp(PETKIT_EPOCH_OFFSET + 0x01020304, tz=UTC)
+        result = build_time_sync_payload(now, -3_600)
+        assert result[1:5] == list((0x01020304 - 3_600).to_bytes(4, "big"))
+
+
+class TestExtendedSchedulePayload:
+    """Tests for CTW3 schedule probe response parsing."""
+
+    def test_empty_schedule(self) -> None:
+        assert parse_extended_schedule_payload(b"\x01\x00\x00\x00\x00\x00") == (1, ())
+
+    def test_multiple_slots(self) -> None:
+        payload = bytes.fromhex("010200000000012c0244000348059f00")
+        assert parse_extended_schedule_payload(payload) == (1, ((300, 580), (840, 1439)))
+
+    def test_end_of_day_sentinel(self) -> None:
+        payload = bytes.fromhex("000100000000000005a0ff")
+        assert parse_extended_schedule_payload(payload) == (0, ((0, 1440),))
+
+    def test_update_preserves_other_slots_and_reserved_bytes(self) -> None:
+        payload = bytes.fromhex("010200000000012c024400034801a4ff")
+        updated = update_extended_schedule_payload(payload, slot_index=0, start_minutes=360)
+        assert updated == list(bytes.fromhex("0102000000000168024400034801a4ff"))
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            b"",
+            bytes(5),
+            b"\x01\x01\x00\x00\x00\x00",
+            bytes.fromhex("01010000000005a0012c00"),
+            bytes.fromhex("01010000000005a1007b00"),
+        ],
+    )
+    def test_rejects_invalid_schedule_payload(self, payload: bytes) -> None:
+        with pytest.raises(ValueError):
+            parse_extended_schedule_payload(payload)
 
 
 class TestBuildInitPayload:
@@ -344,9 +452,10 @@ class TestBuildModePayload:
     """Tests for mode payload builders."""
 
     def test_w5_mode_payload(self) -> None:
-        """W5 mode payload is [mode, submode]."""
-        assert build_change_mode_payload(1, 0) == [1, 0]
-        assert build_change_mode_payload(2, 1) == [2, 1]
+        """W5 mode payload is [power, mode]."""
+        assert build_change_mode_payload(1, 1) == [1, 1]
+        assert build_change_mode_payload(1, 2) == [1, 2]
+        assert build_change_mode_payload(0, 1) == [0, 1]
 
     def test_ctw3_mode_payload(self) -> None:
         """CTW3 mode payload is [power, suspend, mode]."""
@@ -430,3 +539,98 @@ class TestFrameFormat:
         client = PetkitBleClient(MagicMock())
         frame = bytes([0x00, 0x00, 0x00, 210, 1, 0, 0, 0, FRAME_END])
         assert client._parse_frame(frame) is None
+
+
+class TestNormalizeDeviceSecret:
+    """Guard: a Petkit-issued 6-byte secret must be LEFT-padded to 8 bytes.
+
+    Petkit's servers issue a 6-byte secret (12 hex chars). This repo's own
+    secrets are a full 8 bytes and get right-padded by build_init_payload, so
+    reusing that convention for a Petkit-issued secret produces a payload the
+    device rejects.
+    """
+
+    def test_six_byte_secret_is_left_padded(self) -> None:
+        assert normalize_device_secret("1a2b3c4d5e6f") == bytes.fromhex("00001a2b3c4d5e6f")
+
+    def test_right_padding_is_a_different_payload(self) -> None:
+        """Positive control: right-padding (this repo's own convention) differs."""
+        right = (bytes.fromhex("1a2b3c4d5e6f") + b"\x00" * 8)[:8]
+        assert right == bytes.fromhex("1a2b3c4d5e6f0000"), "control: right-pad layout"
+        assert normalize_device_secret("1a2b3c4d5e6f") != right
+
+    def test_full_eight_byte_secret_is_unchanged(self) -> None:
+        assert normalize_device_secret("0011223344556677") == bytes.fromhex("0011223344556677")
+
+    def test_separators_and_case_are_ignored(self) -> None:
+        assert normalize_device_secret(" 1A:2B-3C 4D:5E:6F ") == bytes.fromhex("00001a2b3c4d5e6f")
+
+    def test_result_is_always_eight_bytes(self) -> None:
+        for value in ("1a2b3c4d5e6f", "0011223344556677"):
+            assert len(normalize_device_secret(value)) == 8
+
+    @pytest.mark.parametrize("bad", ["", "1a2b3c", "1a2b3c4d5e6f7", "zz2b3c4d5e6f", "1a2b3c4d5e6f778899", None])
+    def test_rejects_wrong_length_or_non_hex(self, bad: str | None) -> None:
+        with pytest.raises(ValueError):
+            normalize_device_secret(bad)  # type: ignore[arg-type]
+
+    def test_stored_hex_round_trips_through_the_coordinator(self) -> None:
+        """The flow stores secret.hex(); the coordinator does bytes.fromhex(stored)."""
+        secret = normalize_device_secret("1a2b3c4d5e6f")
+        assert bytes.fromhex(secret.hex()) == secret
+
+
+class TestNoReplyIsNotAnAnswer:
+    """Guard: a missing reply must never be read as a definitive answer.
+
+    Observed on a W4XUVC: the fountain was bound, a CMD 213 timed out, the flow
+    took that as "unbound" and wrote CMD 73, and the binding was gone. Each test
+    below pairs the old conflating behaviour (positive control) with the new.
+    """
+
+    def test_control_parse_device_id_conflates_no_reply_with_unbound(self) -> None:
+        """Positive control: the old reader returns the 'unbound' sentinel."""
+        assert parse_device_id(b"") == 0
+        assert parse_device_id(b"\x00\x01") == 0
+
+    @pytest.mark.parametrize("payload", [None, b"", b"\x00\x01\x02"])
+    def test_require_device_id_raises_on_missing_or_short_reply(self, payload: bytes | None) -> None:
+        with pytest.raises(DeviceReplyMissing):
+            require_device_id(payload)
+
+    def test_require_device_id_still_reports_a_real_zero(self) -> None:
+        """A genuine 8-byte zero id is an answer: the device IS unbound."""
+        assert require_device_id(bytes(8) + b"20260307W40704") == 0
+
+    def test_require_device_id_reads_a_bound_id(self) -> None:
+        payload = bytes.fromhex("0000000017d8d64c") + b"20260307W40704"
+        assert require_device_id(payload) == 400086604
+
+    @pytest.mark.parametrize("payload", [None, b""])
+    def test_auth_accepted_raises_on_no_reply(self, payload: bytes | None) -> None:
+        with pytest.raises(DeviceReplyMissing):
+            auth_accepted(payload)
+
+    def test_auth_accepted_reads_accept_and_reject(self) -> None:
+        assert auth_accepted(b"\x01") is True
+        assert auth_accepted(b"\x00") is False
+
+    def test_missing_reply_is_a_value_error(self) -> None:
+        """Callers catching ValueError (or Exception) still see it."""
+        assert issubclass(DeviceReplyMissing, ValueError)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [None, b"", b"\x00\x01\x02"])
+async def test_async_check_initialized_rejects_incomplete_device_id(payload: bytes | None) -> None:
+    """The async client propagates an unknown binding state and disconnects."""
+    client = PetkitBleClient(MagicMock())
+    client._connect = AsyncMock()
+    client._send_and_wait = AsyncMock(return_value=payload)
+    client.disconnect = AsyncMock()
+
+    with pytest.raises(DeviceReplyMissing):
+        await client.async_check_initialized()
+
+    client._send_and_wait.assert_awaited_once()
+    client.disconnect.assert_awaited_once()

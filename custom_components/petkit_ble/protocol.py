@@ -2,30 +2,106 @@
 
 from __future__ import annotations
 
+import re
 import struct
-import time
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from .const import CTW3_ALIASES, PETKIT_EPOCH_OFFSET
+from .const import CTW3_ALIASES, DEFAULT_TIME_SYNC_OFFSET, PETKIT_EPOCH_OFFSET
 
 if TYPE_CHECKING:
     from .ble_client import PetkitFountainData
 
+_EXTENDED_SCHEDULE_HEADER_LEN = 6
+_EXTENDED_SCHEDULE_SLOT_LEN = 5
 
-def build_time_sync_payload() -> list[int]:
+
+def parse_extended_schedule_payload(payload: bytes) -> tuple[int, tuple[tuple[int, int], ...]]:
+    """Parse a CMD 215/216 extended schedule response."""
+    if len(payload) < _EXTENDED_SCHEDULE_HEADER_LEN:
+        raise ValueError(f"schedule payload is too short ({len(payload)} bytes)")
+
+    config = payload[0]
+    slot_count = payload[1]
+    expected_length = _EXTENDED_SCHEDULE_HEADER_LEN + slot_count * _EXTENDED_SCHEDULE_SLOT_LEN
+    if len(payload) != expected_length:
+        raise ValueError(
+            f"schedule payload length {len(payload)} does not match slot count "
+            f"{slot_count} (expected {expected_length})"
+        )
+
+    slots: list[tuple[int, int]] = []
+    for index in range(slot_count):
+        offset = _EXTENDED_SCHEDULE_HEADER_LEN + index * _EXTENDED_SCHEDULE_SLOT_LEN
+        start_minutes = int.from_bytes(payload[offset : offset + 2], "big")
+        end_minutes = int.from_bytes(payload[offset + 2 : offset + 4], "big")
+        if start_minutes >= 1440 or end_minutes > 1440:
+            raise ValueError(f"slot {index} has out-of-range minutes ({start_minutes}, {end_minutes})")
+        slots.append((start_minutes, end_minutes))
+
+    return config, tuple(slots)
+
+
+def update_extended_schedule_payload(
+    payload: bytes,
+    *,
+    slot_index: int = 0,
+    start_minutes: int | None = None,
+    end_minutes: int | None = None,
+) -> list[int]:
+    """Update one schedule slot while preserving all header/reserved bytes."""
+    _config, slots = parse_extended_schedule_payload(payload)
+    if slot_index >= len(slots):
+        raise ValueError(f"schedule slot {slot_index} is not present")
+    if start_minutes is not None and not 0 <= start_minutes < 1440:
+        raise ValueError(f"start_minutes must be 0-1439, got {start_minutes}")
+    if end_minutes is not None and not 0 <= end_minutes <= 1440:
+        raise ValueError(f"end_minutes must be 0-1440, got {end_minutes}")
+
+    updated = bytearray(payload)
+    offset = _EXTENDED_SCHEDULE_HEADER_LEN + slot_index * _EXTENDED_SCHEDULE_SLOT_LEN
+    if start_minutes is not None:
+        updated[offset : offset + 2] = start_minutes.to_bytes(2, "big")
+    if end_minutes is not None:
+        updated[offset + 2 : offset + 4] = end_minutes.to_bytes(2, "big")
+    return list(updated)
+
+
+def build_time_sync_payload(
+    now: datetime | None = None,
+    time_sync_offset: int = DEFAULT_TIME_SYNC_OFFSET,
+) -> list[int]:
     """Build the 6-byte payload for CMD 84 (set device time).
 
-    Layout: [0, sec>>24, sec>>16, sec>>8, sec, 13]
-    where sec = seconds since the Petkit epoch (2000-01-01 UTC).
+    Layout: [0, sec>>24, sec>>16, sec>>8, sec, tz]
+    where sec = seconds since the Petkit epoch (2000-01-01 UTC), plus an
+    optional per-device correction, and tz = local UTC offset in whole hours
+    + 12 (see docs/W5_BLE_PROTOCOL.md).
+
+    The device evaluates its DND and LED schedules in local time, so the
+    offset must match the user's timezone (including DST). ``now`` should be
+    a timezone-aware datetime in the Home Assistant timezone; if omitted,
+    the system local timezone is used. ``time_sync_offset`` applies an
+    additional device-specific clock correction in seconds.
     """
-    sec = int(time.time()) - PETKIT_EPOCH_OFFSET
+    if now is None:
+        now = datetime.now().astimezone()
+    elif now.tzinfo is None:
+        now = now.astimezone()
+    offset = now.utcoffset()
+    offset_seconds = int(offset.total_seconds()) if offset is not None else 0
+    offset_hours = round(offset_seconds / 3600)
+    fractional_offset = offset_seconds - offset_hours * 3600
+    sec = int(now.timestamp()) - PETKIT_EPOCH_OFFSET + time_sync_offset + fractional_offset
+    # Valid real-world offsets are UTC-12 .. UTC+14 -> 0 .. 26
+    tz_byte = max(0, min(26, offset_hours + 12))
     return [
         0,
         (sec >> 24) & 0xFF,
         (sec >> 16) & 0xFF,
         (sec >> 8) & 0xFF,
         sec & 0xFF,
-        13,
+        tz_byte,
     ]
 
 
@@ -39,6 +115,60 @@ def parse_device_id(payload: bytes) -> int:
     if len(payload) < 8:
         return 0
     return int.from_bytes(payload[:8], "big")
+
+
+class DeviceReplyMissing(ValueError):
+    """The device gave no usable reply, so its state is UNKNOWN -- not "no"."""
+
+
+class AuthenticationRejected(RuntimeError):
+    """The device replied to CMD 86 but rejected the supplied secret."""
+
+
+def require_device_id(payload: bytes | None) -> int:
+    """Read the device id from a CMD 213 reply, refusing to guess.
+
+    ``parse_device_id`` returns 0 -- the "uninitialised" sentinel -- for a short
+    payload. Fed into a decision, that turns a timeout into "this device is
+    unbound", and the config flow answers that by writing CMD 73, which on some
+    firmware wipes an existing binding (observed on a W4XUVC: bound before, a
+    CMD 213 timeout, CMD 73, unbound after). A missing or short reply raises.
+    """
+    if payload is None or len(payload) < 8:
+        size = 0 if payload is None else len(payload)
+        raise DeviceReplyMissing(f"CMD 213 reply missing or too short ({size} bytes)")
+    return int.from_bytes(payload[:8], "big")
+
+
+def auth_accepted(payload: bytes | None) -> bool:
+    """Interpret a CMD 86 reply: True accepted, False rejected; raises if absent.
+
+    A timeout is not a rejection. Reporting it as one would tell the user their
+    secret is wrong when the radio link simply dropped the reply.
+    """
+    if not payload:
+        raise DeviceReplyMissing("no reply to CMD 86")
+    return payload[0] == 1
+
+
+def normalize_device_secret(value: str) -> bytes:
+    """Turn a secret as Petkit reports it into the 8 bytes CMD 86 expects.
+
+    Petkit's servers issue each fountain a 6-byte secret, shown as 12 hex
+    characters (the cloud API's ``secret`` field, or ``secret:...`` in the
+    Android app's logs). On the wire it is **left**-padded with zero bytes to 8.
+    That differs from the secrets this integration generates itself, which are
+    a full 8 bytes -- right-padding a 6-byte secret yields a different payload
+    that the device rejects.
+
+    Accepts 12 or 16 hex characters, ignoring whitespace, ``:`` and ``-``.
+    Raises ``ValueError`` for anything else.
+    """
+    cleaned = re.sub(r"[\s:\-]", "", value or "")
+    if not re.fullmatch(r"[0-9a-fA-F]{12}|[0-9a-fA-F]{16}", cleaned):
+        raise ValueError("expected 12 or 16 hexadecimal characters")
+    raw = bytes.fromhex(cleaned)
+    return bytes(8 - len(raw)) + raw
 
 
 def build_init_payload(device_id: int, secret: bytes) -> list[int]:
@@ -160,12 +290,12 @@ def build_settings_payload_generic(
     ]
 
 
-def build_change_mode_payload(mode: int, submode: int = 0) -> list[int]:
-    """Build the payload for CMD 220 (change mode) for W5/CTW2 devices.
+def build_change_mode_payload(power: int, mode: int) -> list[int]:
+    """Build the payload for CMD 220 (change mode) for non-CTW3 devices.
 
-    Layout: [mode, submode]
+    Layout: [power, mode], matching bytes 0-1 of the CMD 210 response.
     """
-    return [mode, submode]
+    return [power, mode]
 
 
 def build_ctw3_mode_payload(power: int, suspend: int, mode: int) -> list[int]:

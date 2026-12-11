@@ -91,6 +91,27 @@ class StubEntityDescription:
     mode: Any = None
 
 
+class StubConfigFlow:
+    """Minimal real class so config-flow logic remains directly testable."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__()
+
+
+class StubOptionsFlow:
+    """Minimal real base for the integration options flow."""
+
+
+sys.modules["homeassistant.config_entries"].ConfigFlow = StubConfigFlow
+sys.modules["homeassistant.config_entries"].OptionsFlow = StubOptionsFlow
+sys.modules["homeassistant.const"].CONF_ADDRESS = "address"
+sys.modules["bleak.exc"].BleakCharacteristicNotFoundError = type(
+    "BleakCharacteristicNotFoundError",
+    (Exception,),
+    {},
+)
+
+
 for module_key, class_name in [
     ("homeassistant.helpers.update_coordinator", "CoordinatorEntity"),
     ("homeassistant.helpers.update_coordinator", "DataUpdateCoordinator"),
