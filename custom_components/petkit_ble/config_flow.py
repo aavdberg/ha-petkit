@@ -40,6 +40,16 @@ from .protocol import AuthenticationRejected, normalize_device_secret
 _LOGGER = logging.getLogger(__name__)
 
 
+def normalize_bluetooth_address(address: str) -> str:
+    """Return a Bluetooth address in canonical colon-separated format."""
+    compact = "".join(
+        character for character in address if character not in {":", "-"} and not character.isspace()
+    ).upper()
+    if len(compact) != 12 or any(character not in "0123456789ABCDEF" for character in compact):
+        raise ValueError("Invalid Bluetooth address")
+    return ":".join(compact[index : index + 2] for index in range(0, 12, 2))
+
+
 def _get_alias_from_name(name: str) -> str:
     """Derive the device alias from its BLE advertisement name.
 
@@ -137,7 +147,20 @@ class PetkitBleConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Scan for nearby Petkit BLE devices and let the user pick one."""
         if user_input is not None:
-            address: str = user_input[CONF_ADDRESS].strip().upper()
+            try:
+                address = normalize_bluetooth_address(user_input[CONF_ADDRESS])
+            except (AttributeError, TypeError, ValueError):
+                return self.async_show_form(
+                    step_id="user",
+                    data_schema=vol.Schema(
+                        {
+                            vol.Required(CONF_ADDRESS): str,
+                            vol.Optional(CONF_NAME, default=""): str,
+                        }
+                    ),
+                    errors={"base": "invalid_address"},
+                )
+
             # Prefer an explicitly entered name, then the discovered BLE name
             # (the selector only submits the address), then the MAC as a last
             # resort. Using the BLE name keeps pinned entity IDs and model

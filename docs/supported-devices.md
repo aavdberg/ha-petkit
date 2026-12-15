@@ -38,3 +38,8 @@ The **ha-petkit** integration supports a wide range of Petkit smart water founta
 | **UVC Active Sensor** | ✅ | ❌ | ❌ | ❌ |
 | **DND Schedule (Time)** | ✅ (CMD 216/226) | ✅ | ✅ | ✅ |
 | **LED Brightness Number** | ✅ (0-3) | ✅ (0-10) | ✅ (0-10) | ✅ (0-10) |
+
+UV-C support currently means CTW3 status reporting from CMD 210 `module_status`
+bit 0. The integration does not expose a UV-C control switch because no verified
+BLE write command is available. W4XUVC hardware is detected, but its UV-C state
+offset is not yet confirmed, so no UV-C status entity is exposed for that model.

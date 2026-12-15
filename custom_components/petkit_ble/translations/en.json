@@ -41,7 +41,8 @@
       "device_already_initialized": "Device is already initialized. Please factory reset it first (detach control module, hold power button 3 seconds until LEDs flash).",
       "init_failed": "Failed to initialize the device. Please try again.",
       "invalid_secret": "The fountain rejected that secret. Check it is this device's secret and try again.",
-      "invalid_secret_format": "Enter the secret as 12 (or 16) hexadecimal characters."
+      "invalid_secret_format": "Enter the secret as 12 (or 16) hexadecimal characters.",
+      "invalid_address": "Enter a Bluetooth MAC address containing exactly 12 hexadecimal characters, for example A4:C1:38:12:34:56."
     },
     "abort": {
       "already_configured": "This device is already configured.",
@@ -85,7 +86,8 @@
       "hardware_version": {"name": "Hardware Version"},
       "rssi": {"name": "Signal Strength"},
       "drink_count": {"name": "Drink Events Today"},
-      "state_tail_hex": {"name": "CTW3 State Tail (hex)"}
+      "state_tail_hex": {"name": "CTW3 State Tail (hex)"},
+      "module_status": {"name": "CTW3 Module Status"}
     },
     "binary_sensor": {
       "pump_running": {"name": "Pump Running"},
@@ -97,7 +99,7 @@
       "on_ac_power": {"name": "AC Power"},
       "low_battery": {"name": "Low Battery"},
       "suspended": {"name": "Pump Suspended"},
-      "uvc_active": {"name": "UVC Sterilization"}
+      "uvc_active": {"name": "UVC Sterilization Active"}
     },
     "button": {
       "reset_filter": {"name": "Reset Filter"},
