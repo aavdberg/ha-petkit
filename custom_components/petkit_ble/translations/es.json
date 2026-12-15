@@ -1,0 +1,228 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurar la fuente de agua Petkit",
+        "description": "Selecciona una fuente Petkit detectada o introduce manualmente su dirección MAC Bluetooth.",
+        "data": {
+          "address": "Dirección MAC Bluetooth",
+          "name": "Nombre del dispositivo (opcional)"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Confirmar la fuente Petkit",
+        "description": "¿Quieres configurar la fuente **{name}** ({address})?"
+      },
+      "init_device": {
+        "title": "Inicializar el dispositivo",
+        "description": "Hay que inicializar el dispositivo **{name}**. Así se registrará un secreto en el dispositivo. **Advertencia:** tras la inicialización, la aplicación PetKit ya no podrá conectarse a este dispositivo. Puedes restablecer el dispositivo a los valores de fábrica para recuperar el acceso desde la aplicación."
+      },
+      "confirm_repair": {
+        "title": "Dispositivo ya emparejado",
+        "description": "**{name}** ya está emparejado, muy probablemente con la aplicación PetKit o con una configuración anterior de Home Assistant cuyo secreto se perdió. Usa el secreto existente para conservar ese emparejamiento o vuelve a emparejarlo con un secreto nuevo. Volver a emparejar **sobrescribe el emparejamiento existente** e impide que la aplicación PetKit se conecte hasta que se restablezca la fuente a los valores de fábrica. Solo puede conectarse un cliente BLE a la vez.",
+        "menu_options": {
+          "repair_confirm": "Volver a emparejar ahora (sustituye el emparejamiento existente)",
+          "repair_cancel": "Cancelar — no modificar el dispositivo",
+          "enter_secret": "Usar el secreto existente del dispositivo (mantiene el emparejamiento actual)"
+        }
+      },
+      "enter_secret": {
+        "title": "Usar el secreto existente",
+        "description": "Introduce el secreto de **{name}** tal como lo indica PetKit: 12 caracteres hexadecimales (también se aceptan 16). Es el secreto propio de PetKit para cada dispositivo, que devuelve la API en la nube de PetKit o que aparece como `secret:` en los registros de la aplicación PetKit. El emparejamiento se conserva, por lo que la aplicación PetKit puede seguir conectándose cuando Home Assistant está desconectado. Solo puede conectarse un cliente BLE a la fuente a la vez.",
+        "data": {
+          "device_secret": "Secreto del dispositivo"
+        }
+      }
+    },
+    "error": {
+      "no_devices_found": "No se ha encontrado ninguna fuente Petkit cerca. Introduce la dirección MAC manualmente.",
+      "cannot_connect": "No se pudo conectar con el dispositivo. Asegúrate de que está encendido y dentro del alcance.",
+      "unknown": "Se ha producido un error inesperado.",
+      "device_already_initialized": "El dispositivo ya está inicializado. Primero restablécelo a los valores de fábrica (separa el módulo de control y mantén pulsado el botón de encendido 3 segundos hasta que parpadeen los LED).",
+      "init_failed": "No se pudo inicializar el dispositivo. Inténtalo de nuevo.",
+      "invalid_secret": "La fuente ha rechazado ese secreto. Comprueba que es el secreto de este dispositivo e inténtalo de nuevo.",
+      "invalid_secret_format": "Introduce el secreto como 12 (o 16) caracteres hexadecimales."
+    },
+    "abort": {
+      "already_configured": "Este dispositivo ya está configurado.",
+      "no_devices_found": "No se ha encontrado ninguna fuente Petkit.",
+      "device_already_initialized": "Este dispositivo ya está inicializado con un secreto. Primero restablécelo a los valores de fábrica (separa el módulo de control y mantén pulsado el botón de encendido durante 3 segundos hasta que parpadeen los LED) y, después, inténtalo de nuevo.",
+      "repair_failed": "No se pudo volver a emparejar el dispositivo. Acércalo e inténtalo de nuevo; si sigue fallando, restablécelo a los valores de fábrica (separa el módulo de control y mantén pulsado el botón de encendido 3 segundos hasta que parpadeen los LED) y vuelve a añadirlo.",
+      "repair_cancelled": "Se ha cancelado el nuevo emparejamiento. El dispositivo no se ha modificado.",
+      "unsupported_device": "Puede que esta integración no sea totalmente compatible con este modelo de dispositivo. Informa de este problema en GitHub indicando el modelo de tu dispositivo y adjuntando los registros."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de Petkit BLE",
+        "data": {
+          "debug": "Activar el registro de depuración",
+          "time_sync_offset": "Corrección del reloj (segundos)"
+        },
+        "data_description": {
+          "debug": "Registra cada trama BLE (TX/RX) y cada paso de autenticación. Útil para diagnosticar problemas de conexión. Desactívalo en producción.",
+          "time_sync_offset": "Ajusta la hora que se envía a esta fuente. Los valores positivos adelantan su reloj y los negativos lo retrasan. El valor normal es 0 segundos. Cámbialo solo si las programaciones del LED o de No molestar se adelantan o se retrasan sistemáticamente."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "filter_percent": {
+        "name": "Vida útil del filtro"
+      },
+      "pump_runtime_today": {
+        "name": "Tiempo de funcionamiento de la bomba hoy"
+      },
+      "pump_runtime": {
+        "name": "Tiempo total de funcionamiento de la bomba"
+      },
+      "battery_percent": {
+        "name": "Batería"
+      },
+      "battery_voltage_mv": {
+        "name": "Tensión de la batería"
+      },
+      "water_purified_today": {
+        "name": "Agua purificada hoy"
+      },
+      "energy_today": {
+        "name": "Energía hoy"
+      },
+      "power": {
+        "name": "Potencia"
+      },
+      "energy_today_wh": {
+        "name": "Energía hoy (Wh)"
+      },
+      "filter_days_remaining": {
+        "name": "Días restantes del filtro"
+      },
+      "days_since_clean": {
+        "name": "Días desde la última limpieza"
+      },
+      "last_cleaned": {
+        "name": "Última limpieza"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "hardware_version": {
+        "name": "Versión de hardware"
+      },
+      "rssi": {
+        "name": "Intensidad de la señal"
+      },
+      "drink_count": {
+        "name": "Veces que ha bebido hoy"
+      },
+      "state_tail_hex": {
+        "name": "Cola de estado de CTW3 (hex)"
+      }
+    },
+    "binary_sensor": {
+      "pump_running": {
+        "name": "Bomba en funcionamiento"
+      },
+      "warning_water_missing": {
+        "name": "Falta agua"
+      },
+      "warning_filter": {
+        "name": "Aviso del filtro"
+      },
+      "warning_breakdown": {
+        "name": "Fallo de hardware"
+      },
+      "dnd_active": {
+        "name": "No molestar"
+      },
+      "pet_detected": {
+        "name": "Mascota bebiendo"
+      },
+      "on_ac_power": {
+        "name": "Alimentación de CA"
+      },
+      "low_battery": {
+        "name": "Batería baja"
+      },
+      "suspended": {
+        "name": "Bomba en pausa"
+      },
+      "uvc_active": {
+        "name": "Esterilización UVC"
+      }
+    },
+    "button": {
+      "reset_filter": {
+        "name": "Restablecer filtro"
+      },
+      "reset_clean": {
+        "name": "Restablecer contador de limpieza"
+      },
+      "initialize_ctw3_settings": {
+        "name": "Inicializar ajustes de CTW3"
+      }
+    },
+    "number": {
+      "smart_work_minutes": {
+        "name": "Tiempo de funcionamiento del modo inteligente"
+      },
+      "smart_sleep_minutes": {
+        "name": "Tiempo de reposo del modo inteligente"
+      },
+      "led_brightness": {
+        "name": "Brillo del LED"
+      },
+      "battery_work_seconds": {
+        "name": "Duración de funcionamiento con batería"
+      },
+      "battery_sleep_seconds": {
+        "name": "Duración de reposo con batería"
+      }
+    },
+    "time": {
+      "led_on_time": {
+        "name": "Hora de encendido del LED"
+      },
+      "led_off_time": {
+        "name": "Hora de apagado del LED"
+      },
+      "dnd_start_time": {
+        "name": "Hora de inicio de No molestar"
+      },
+      "dnd_end_time": {
+        "name": "Hora de fin de No molestar"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modo",
+        "state": {
+          "normal": "Normal",
+          "smart": "Inteligente"
+        }
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "Encendido"
+      },
+      "led": {
+        "name": "LED"
+      },
+      "do_not_disturb": {
+        "name": "No molestar"
+      },
+      "child_lock": {
+        "name": "Bloqueo infantil"
+      },
+      "smart_inductive_switch": {
+        "name": "Detección en modo inteligente"
+      },
+      "battery_inductive_switch": {
+        "name": "Detección en modo batería"
+      }
+    }
+  }
+}
