@@ -803,6 +803,25 @@ class PetkitBleClient:
             await self.disconnect()
         return data
 
+    async def async_probe_extended_dnd(
+        self,
+        alias: str,
+        secret: bytes | None = None,
+    ) -> bytes | None:
+        """Read CMD 216 once without changing device configuration."""
+        try:
+            await self._connect()
+            await self._authenticate(alias, secret)
+            return await self._send_and_wait(
+                CMD_GET_EXT_DND,
+                FRAME_TYPE_SEND,
+                [],
+                timeout=2.0,
+                quiet=True,
+            )
+        finally:
+            await self.disconnect()
+
     async def async_poll(
         self,
         alias: str,

@@ -166,6 +166,9 @@
       },
       "initialize_ctw3_settings": {
         "name": "Hasieratu CTW3 ezarpenak"
+      },
+      "probe_extended_dnd": {
+        "name": "Probatu Ez molestatu hedatua"
       }
     },
     "number": {

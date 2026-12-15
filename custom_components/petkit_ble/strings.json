@@ -104,7 +104,8 @@
       "button": {
         "reset_filter": {"name": "Reset Filter"},
         "reset_clean": {"name": "Reset Clean Counter"},
-        "initialize_ctw3_settings": {"name": "Initialize CTW3 Settings"}
+        "initialize_ctw3_settings": {"name": "Initialize CTW3 Settings"},
+        "probe_extended_dnd": {"name": "Probe Extended DND"}
       },
       "number": {
         "smart_work_minutes": {"name": "Smart Mode Work Time"},
