@@ -41,7 +41,8 @@
       "device_already_initialized": "Apparaat is al geïnitialiseerd. Zet het eerst terug naar fabrieksinstellingen (verwijder de besturingsmodule, houd de aan/uit-knop 3 seconden ingedrukt tot de LED's knipperen).",
       "init_failed": "Initialisatie van het apparaat is mislukt. Probeer het opnieuw.",
       "invalid_secret": "Het apparaat heeft dit geheim afgewezen. Controleer dat dit het geheim van dit apparaat is en probeer opnieuw.",
-      "invalid_secret_format": "Voer het geheim in als 12 (of 16) hexadecimale tekens."
+      "invalid_secret_format": "Voer het geheim in als 12 (of 16) hexadecimale tekens.",
+      "invalid_address": "Voer een Bluetooth-MAC-adres in met precies 12 hexadecimale tekens, bijvoorbeeld A4:C1:38:12:34:56."
     },
     "abort": {
       "already_configured": "Dit apparaat is al geconfigureerd.",

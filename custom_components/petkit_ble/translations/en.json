@@ -41,7 +41,8 @@
       "device_already_initialized": "Device is already initialized. Please factory reset it first (detach control module, hold power button 3 seconds until LEDs flash).",
       "init_failed": "Failed to initialize the device. Please try again.",
       "invalid_secret": "The fountain rejected that secret. Check it is this device's secret and try again.",
-      "invalid_secret_format": "Enter the secret as 12 (or 16) hexadecimal characters."
+      "invalid_secret_format": "Enter the secret as 12 (or 16) hexadecimal characters.",
+      "invalid_address": "Enter a Bluetooth MAC address containing exactly 12 hexadecimal characters, for example A4:C1:38:12:34:56."
     },
     "abort": {
       "already_configured": "This device is already configured.",
