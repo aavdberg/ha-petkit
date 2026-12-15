@@ -1,0 +1,228 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Konfiguratu Petkit ur-iturria",
+        "description": "Hautatu aurkitutako Petkit iturri bat, edo idatzi eskuz haren Bluetooth MAC helbidea.",
+        "data": {
+          "address": "Bluetooth MAC helbidea",
+          "name": "Gailuaren izena (aukerakoa)"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Berretsi Petkit iturria",
+        "description": "**{name}** iturria ({address}) konfiguratu nahi duzu?"
+      },
+      "init_device": {
+        "title": "Hasieratu gailua",
+        "description": "**{name}** gailua hasieratu egin behar da. Horrela, sekretu bat erregistratuko da gailuan. **Abisua:** hasieratu ondoren, PetKit aplikazioak ezin izango du gailu honekin konektatu. Gailua fabrikako ezarpenetara berrezar dezakezu aplikazioaren sarbidea leheneratzeko."
+      },
+      "confirm_repair": {
+        "title": "Gailua dagoeneko parekatuta dago",
+        "description": "**{name}** dagoeneko parekatuta dago; ziurrenik PetKit aplikazioarekin, edo sekretua galdu zuen Home Assistanten aurreko konfigurazio batekin. Erabili lehendik dagoen sekretua parekatze hori mantentzeko, edo parekatu berriro sekretu berri batekin. Berriro parekatzeak **lehendik dagoen parekatzea gainidazten du**, eta PetKit aplikazioak ezin izango du konektatu iturria fabrikako ezarpenetara berrezarri arte. BLE bezero bakarra konekta daiteke aldi berean.",
+        "menu_options": {
+          "repair_confirm": "Parekatu berriro orain (lehendik dagoen parekatzea ordezten du)",
+          "repair_cancel": "Utzi — ez aldatu gailua",
+          "enter_secret": "Erabili gailuak lehendik duen sekretua (uneko parekatzea mantentzen du)"
+        }
+      },
+      "enter_secret": {
+        "title": "Erabili lehendik dagoen sekretua",
+        "description": "Idatzi **{name}** gailuaren sekretua PetKitek ematen duen bezala: 12 karaktere hamaseitar (16 ere onartzen dira). PetKitek gailu bakoitzerako duen sekretua da; PetKiten hodeiko APIak itzultzen du, edo `secret:` gisa agertzen da PetKit aplikazioaren erregistroetan. Parekatzea mantendu egiten da; beraz, PetKit aplikazioak konektatu ahal izango du Home Assistant deskonektatuta dagoenean. BLE bezero bakarra konekta daiteke iturrira aldi berean.",
+        "data": {
+          "device_secret": "Gailuaren sekretua"
+        }
+      }
+    },
+    "error": {
+      "no_devices_found": "Ez da Petkit iturririk aurkitu inguruan. Idatzi MAC helbidea eskuz.",
+      "cannot_connect": "Ezin izan da gailuarekin konektatu. Ziurtatu piztuta eta irismenaren barruan dagoela.",
+      "unknown": "Ustekabeko errore bat gertatu da.",
+      "device_already_initialized": "Gailua dagoeneko hasieratuta dago. Lehenik, berrezarri fabrikako ezarpenetara (askatu kontrol-modulua, eta sakatu eta eutsi pizteko botoia 3 segundoz LEDek keinu egin arte).",
+      "init_failed": "Ezin izan da gailua hasieratu. Saiatu berriro.",
+      "invalid_secret": "Iturriak sekretu hori baztertu du. Egiaztatu gailu honen sekretua dela eta saiatu berriro.",
+      "invalid_secret_format": "Idatzi sekretua 12 (edo 16) karaktere hamaseitar gisa."
+    },
+    "abort": {
+      "already_configured": "Gailu hau dagoeneko konfiguratuta dago.",
+      "no_devices_found": "Ez da Petkit iturririk aurkitu.",
+      "device_already_initialized": "Gailu hau dagoeneko sekretu batekin hasieratuta dago. Lehenik, berrezarri fabrikako ezarpenetara (askatu kontrol-modulua, eta sakatu eta eutsi pizteko botoia 3 segundoz LEDek keinu egin arte), eta saiatu berriro.",
+      "repair_failed": "Ezin izan da gailua berriro parekatu. Hurbildu eta saiatu berriro; huts egiten jarraitzen badu, berrezarri fabrikako ezarpenetara (askatu kontrol-modulua, eta sakatu eta eutsi pizteko botoia 3 segundoz LEDek keinu egin arte), eta gehitu berriro.",
+      "repair_cancelled": "Berriro parekatzea bertan behera utzi da. Gailua ez da aldatu.",
+      "unsupported_device": "Baliteke integrazio honek gailu-eredu hau guztiz ez onartzea. Jakinarazi arazo hau GitHuben, zure gailuaren eredua eta erregistroak adierazita."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Petkit BLE aukerak",
+        "data": {
+          "debug": "Gaitu arazketa-erregistroa",
+          "time_sync_offset": "Erlojuaren zuzenketa (segundoak)"
+        },
+        "data_description": {
+          "debug": "BLE trama guztiak (TX/RX) eta autentifikazio-urrats guztiak erregistratzen ditu. Konexio-arazoak diagnostikatzeko erabilgarria. Desgaitu ekoizpenean.",
+          "time_sync_offset": "Doitu iturri honi igortzen zaion ordua. Balio positiboek haren erlojua aurreratzen dute; negatiboek, atzeratu. Balio normala 0 segundo da. Aldatu hau LEDaren edo Ez molestatu moduaren programazioak etengabe goiz edo berandu badabiltza soilik."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "filter_percent": {
+        "name": "Iragazkiaren bizitza erabilgarria"
+      },
+      "pump_runtime_today": {
+        "name": "Ponparen gaurko funtzionamendu-denbora"
+      },
+      "pump_runtime": {
+        "name": "Ponparen funtzionamendu-denbora guztira"
+      },
+      "battery_percent": {
+        "name": "Bateria"
+      },
+      "battery_voltage_mv": {
+        "name": "Bateriaren tentsioa"
+      },
+      "water_purified_today": {
+        "name": "Gaur purifikatutako ura"
+      },
+      "energy_today": {
+        "name": "Gaurko energia"
+      },
+      "power": {
+        "name": "Potentzia"
+      },
+      "energy_today_wh": {
+        "name": "Gaurko energia (Wh)"
+      },
+      "filter_days_remaining": {
+        "name": "Iragazkiari geratzen zaizkion egunak"
+      },
+      "days_since_clean": {
+        "name": "Azken garbiketatik igarotako egunak"
+      },
+      "last_cleaned": {
+        "name": "Azken garbiketa"
+      },
+      "firmware": {
+        "name": "Firmwarea"
+      },
+      "hardware_version": {
+        "name": "Hardware-bertsioa"
+      },
+      "rssi": {
+        "name": "Seinalearen indarra"
+      },
+      "drink_count": {
+        "name": "Gaur edandako aldiak"
+      },
+      "state_tail_hex": {
+        "name": "CTW3 egoeraren buztana (hex)"
+      }
+    },
+    "binary_sensor": {
+      "pump_running": {
+        "name": "Ponpa martxan"
+      },
+      "warning_water_missing": {
+        "name": "Ura falta da"
+      },
+      "warning_filter": {
+        "name": "Iragazkiaren abisua"
+      },
+      "warning_breakdown": {
+        "name": "Hardware-hutsegitea"
+      },
+      "dnd_active": {
+        "name": "Ez molestatu"
+      },
+      "pet_detected": {
+        "name": "Maskota edaten"
+      },
+      "on_ac_power": {
+        "name": "AK elikadura"
+      },
+      "low_battery": {
+        "name": "Bateria baxua"
+      },
+      "suspended": {
+        "name": "Ponpa etenda"
+      },
+      "uvc_active": {
+        "name": "UVC esterilizazioa"
+      }
+    },
+    "button": {
+      "reset_filter": {
+        "name": "Berrezarri iragazkia"
+      },
+      "reset_clean": {
+        "name": "Berrezarri garbiketa-kontagailua"
+      },
+      "initialize_ctw3_settings": {
+        "name": "Hasieratu CTW3 ezarpenak"
+      }
+    },
+    "number": {
+      "smart_work_minutes": {
+        "name": "Modu adimendunaren lan-denbora"
+      },
+      "smart_sleep_minutes": {
+        "name": "Modu adimendunaren atseden-denbora"
+      },
+      "led_brightness": {
+        "name": "LEDaren distira"
+      },
+      "battery_work_seconds": {
+        "name": "Bateriarekin lan egiteko iraupena"
+      },
+      "battery_sleep_seconds": {
+        "name": "Bateriarekin atseden hartzeko iraupena"
+      }
+    },
+    "time": {
+      "led_on_time": {
+        "name": "LEDa pizteko ordua"
+      },
+      "led_off_time": {
+        "name": "LEDa itzaltzeko ordua"
+      },
+      "dnd_start_time": {
+        "name": "Ez molestatu moduaren hasiera-ordua"
+      },
+      "dnd_end_time": {
+        "name": "Ez molestatu moduaren amaiera-ordua"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modua",
+        "state": {
+          "normal": "Normala",
+          "smart": "Adimenduna"
+        }
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "Piztea"
+      },
+      "led": {
+        "name": "LEDa"
+      },
+      "do_not_disturb": {
+        "name": "Ez molestatu"
+      },
+      "child_lock": {
+        "name": "Haurren blokeoa"
+      },
+      "smart_inductive_switch": {
+        "name": "Modu adimenduneko detekzioa"
+      },
+      "battery_inductive_switch": {
+        "name": "Bateria-moduko detekzioa"
+      }
+    }
+  }
+}
