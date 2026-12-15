@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
+from custom_components.petkit_ble import ble_client
 from custom_components.petkit_ble.ble_client import PetkitBleClient, PetkitFountainData
 from custom_components.petkit_ble.button import (
     async_setup_entry as async_setup_button,
@@ -15,6 +16,8 @@ from custom_components.petkit_ble.button import (
 from custom_components.petkit_ble.const import (
     ALIAS_CTW3,
     ALIAS_W4X,
+    CMD_AUTH_VERIFY,
+    CMD_GET_DEVICE_INFO,
     CMD_GET_EXT_DND,
     FRAME_TYPE_SEND,
 )
@@ -25,15 +28,27 @@ from custom_components.petkit_ble.coordinator import PetkitBleCoordinator
 async def test_client_probe_sends_only_cmd_216_and_disconnects() -> None:
     client = PetkitBleClient(MagicMock())
     client._connect = AsyncMock()
-    client._authenticate = AsyncMock()
-    client._send_and_wait = AsyncMock(return_value=bytes.fromhex("01010000000002fa02ff00"))
+    client._send_and_wait = AsyncMock(
+        side_effect=[
+            bytes(8),
+            b"\x01",
+            bytes.fromhex("01010000000002fa02ff00"),
+        ]
+    )
     client.disconnect = AsyncMock()
 
-    payload = await client.async_probe_extended_dnd(ALIAS_W4X, bytes(8))
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(ble_client.asyncio, "sleep", AsyncMock())
+        payload = await client.async_probe_extended_dnd(ALIAS_W4X, bytes(8))
 
     assert payload == bytes.fromhex("01010000000002fa02ff00")
-    client._authenticate.assert_awaited_once_with(ALIAS_W4X, bytes(8))
-    client._send_and_wait.assert_awaited_once_with(
+    calls = client._send_and_wait.await_args_list
+    assert [call.args[0] for call in calls] == [
+        CMD_GET_DEVICE_INFO,
+        CMD_AUTH_VERIFY,
+        CMD_GET_EXT_DND,
+    ]
+    assert calls[-1] == call(
         CMD_GET_EXT_DND,
         FRAME_TYPE_SEND,
         [],
