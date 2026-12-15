@@ -41,7 +41,8 @@
       "device_already_initialized": "El dispositivo ya está inicializado. Primero restablécelo a los valores de fábrica (separa el módulo de control y mantén pulsado el botón de encendido 3 segundos hasta que parpadeen los LED).",
       "init_failed": "No se pudo inicializar el dispositivo. Inténtalo de nuevo.",
       "invalid_secret": "La fuente ha rechazado ese secreto. Comprueba que es el secreto de este dispositivo e inténtalo de nuevo.",
-      "invalid_secret_format": "Introduce el secreto como 12 (o 16) caracteres hexadecimales."
+      "invalid_secret_format": "Introduce el secreto como 12 (o 16) caracteres hexadecimales.",
+      "invalid_address": "Introduce una dirección MAC Bluetooth que contenga exactamente 12 caracteres hexadecimales, por ejemplo A4:C1:38:12:34:56."
     },
     "abort": {
       "already_configured": "Este dispositivo ya está configurado.",
@@ -119,6 +120,9 @@
       },
       "state_tail_hex": {
         "name": "Cola de estado de CTW3 (hex)"
+      },
+      "module_status": {
+        "name": "Estado del módulo CTW3"
       }
     },
     "binary_sensor": {
