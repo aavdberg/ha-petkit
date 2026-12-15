@@ -86,6 +86,7 @@ Where:
 - **`button.<device>_reset_filter`**: Resets the internal filter life counter back to 100% (CMD 222).
 - **`button.<device>_reset_clean`**: Resets the last cleaned timestamp counter back to zero days.
 - **`button.<device>_initialize_ctw3_settings`** (CTW3 only): Sets both detection flags to OFF and writes all settings using the current values or integration defaults. Use only when the detection flags are unknown: CMD 221 writes the full settings payload, and firmware 111 may not return the existing settings through CMD 211, so unread device settings can be replaced by defaults.
+- **`button.<device>_probe_extended_dnd`** (non-CTW3 only): Runs a one-time read-only CMD 216 diagnostic request. It never writes settings or changes device state. The response is logged at INFO level for protocol investigation.
 
 ### Select
 - **`select.<device>_mode`**: Choose between operating modes `normal` (continuous pumping) and `smart` (scheduled work/sleep intervals).

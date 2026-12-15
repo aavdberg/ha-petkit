@@ -166,6 +166,9 @@
       },
       "initialize_ctw3_settings": {
         "name": "Inicializar ajustes de CTW3"
+      },
+      "probe_extended_dnd": {
+        "name": "Probar No molestar ampliado"
       }
     },
     "number": {

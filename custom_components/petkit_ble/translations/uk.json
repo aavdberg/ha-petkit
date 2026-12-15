@@ -104,7 +104,8 @@
     "button": {
       "reset_filter": {"name": "Скинути фільтр"},
       "reset_clean": {"name": "Скинути лічильник очищення"},
-      "initialize_ctw3_settings": {"name": "Ініціалізувати налаштування CTW3"}
+      "initialize_ctw3_settings": {"name": "Ініціалізувати налаштування CTW3"},
+      "probe_extended_dnd": {"name": "Перевірити розширений режим «Не турбувати»"}
     },
     "number": {
       "smart_work_minutes": {"name": "Час роботи смарт-режиму"},

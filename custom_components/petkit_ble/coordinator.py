@@ -808,6 +808,50 @@ class PetkitBleCoordinator(DataUpdateCoordinator[PetkitFountainData]):
         async with self._ble_lock:
             return await self._async_send_command_locked(cmd, data)
 
+    async def async_probe_extended_dnd(self) -> None:
+        """Probe generic CMD 216 support without changing device state."""
+        async with self._ble_lock:
+            data = self.data
+            if data is None or data.is_ctw3:
+                return
+
+            client = await self._get_ble_client()
+            if client is None:
+                _LOGGER.warning(
+                    "Cannot probe CMD 216: %s (%s) is not reachable",
+                    self._name,
+                    self._address,
+                )
+                return
+
+            payload = await client.async_probe_extended_dnd(self._alias, self._secret)
+            if payload is None:
+                _LOGGER.info(
+                    "Generic CMD 216 DND probe for %s returned no response",
+                    self._name,
+                )
+                return
+
+            try:
+                config, slots = parse_extended_schedule_payload(payload)
+            except ValueError as err:
+                _LOGGER.info(
+                    "Generic CMD 216 DND probe for %s returned unsupported payload (%d bytes, raw=%s): %s",
+                    self._name,
+                    len(payload),
+                    payload.hex(),
+                    err,
+                )
+                return
+
+            _LOGGER.info(
+                "Generic CMD 216 DND probe for %s succeeded: config=%d slots=%s raw=%s",
+                self._name,
+                config,
+                slots,
+                payload.hex(),
+            )
+
     async def async_set_schedule_time(self, field_name: str, minutes: int) -> bool:
         """Update one CTW3 extended schedule field under the BLE lock."""
         if field_name not in _EXTENDED_SCHEDULE_FIELDS:

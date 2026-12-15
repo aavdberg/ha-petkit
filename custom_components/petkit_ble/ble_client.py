@@ -460,11 +460,18 @@ class PetkitBleClient:
     # Authentication sequence
     # ------------------------------------------------------------------
 
-    async def _authenticate(self, alias: str, secret: bytes | None = None) -> None:
+    async def _authenticate(
+        self,
+        alias: str,
+        secret: bytes | None = None,
+        *,
+        sync_time: bool = True,
+    ) -> None:
         """Run Petkit auth: CMD 213 → CMD 86 with stored secret → CMD 84.
 
         Uses the stored secret from config_entry.data (set during device init).
         CMD 73 is NOT sent here — it is only used during initial device setup.
+        Read-only diagnostics may skip CMD 84 by setting ``sync_time=False``.
         """
         # CMD 213 — get device info (contains serial number at bytes 8+)
         payload_213 = await self._send_and_wait(CMD_GET_DEVICE_INFO, FRAME_TYPE_SEND, [])
@@ -489,6 +496,9 @@ class PetkitBleClient:
             raise AuthenticationRejected("Authentication failed (CMD 86 rejected)")
 
         _LOGGER.debug("Authentication complete for %s", alias)
+
+        if not sync_time:
+            return
 
         # CMD 84 — set device time
         now = self._now_fn() if self._now_fn else None
@@ -802,6 +812,25 @@ class PetkitBleClient:
         finally:
             await self.disconnect()
         return data
+
+    async def async_probe_extended_dnd(
+        self,
+        alias: str,
+        secret: bytes | None = None,
+    ) -> bytes | None:
+        """Read CMD 216 once without changing device configuration."""
+        try:
+            await self._connect()
+            await self._authenticate(alias, secret, sync_time=False)
+            return await self._send_and_wait(
+                CMD_GET_EXT_DND,
+                FRAME_TYPE_SEND,
+                [],
+                timeout=2.0,
+                quiet=True,
+            )
+        finally:
+            await self.disconnect()
 
     async def async_poll(
         self,

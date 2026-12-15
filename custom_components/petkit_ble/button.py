@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.button import ENTITY_ID_FORMAT, ButtonEntity, ButtonEntityDescription
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -49,6 +50,13 @@ INITIALIZE_CTW3_SETTINGS_BUTTON = PetkitButtonDescription(
     async_press_fn=lambda coordinator: coordinator.async_initialize_ctw3_settings(),
 )
 
+PROBE_EXTENDED_DND_BUTTON = PetkitButtonDescription(
+    key="probe_extended_dnd",
+    translation_key="probe_extended_dnd",
+    entity_category=EntityCategory.DIAGNOSTIC,
+    async_press_fn=lambda coordinator: coordinator.async_probe_extended_dnd(),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -60,6 +68,8 @@ async def async_setup_entry(
     descriptions = list(BUTTON_DESCRIPTIONS)
     if coordinator.data is not None and coordinator.data.is_ctw3:
         descriptions.append(INITIALIZE_CTW3_SETTINGS_BUTTON)
+    elif coordinator.data is not None:
+        descriptions.append(PROBE_EXTENDED_DND_BUTTON)
     async_add_entities(PetkitBleButton(coordinator, description) for description in descriptions)
 
 

@@ -104,7 +104,8 @@
     "button": {
       "reset_filter": { "name": "Сбросить счётчик фильтра" },
       "reset_clean": { "name": "Сбросить счётчик очистки" },
-      "initialize_ctw3_settings": { "name": "Инициализировать настройки CTW3" }
+      "initialize_ctw3_settings": { "name": "Инициализировать настройки CTW3" },
+      "probe_extended_dnd": { "name": "Проверить расширенный режим «Не беспокоить»" }
     },
     "number": {
       "smart_work_minutes": { "name": "Умный режим: работа" },

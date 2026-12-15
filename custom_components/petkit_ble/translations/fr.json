@@ -101,7 +101,8 @@
     },
     "button": {
       "reset_filter": {"name": "Réinitialiser le filtre"},
-      "initialize_ctw3_settings": {"name": "Initialiser les paramètres CTW3"}
+      "initialize_ctw3_settings": {"name": "Initialiser les paramètres CTW3"},
+      "probe_extended_dnd": {"name": "Tester le mode DND étendu"}
     },
     "number": {
       "smart_work_minutes": {"name": "Temps de fonctionnement (Mode Intelligent)"},
