@@ -68,6 +68,8 @@ async def test_w4xuvc_entity_setup() -> None:
     assert "pet_detected" not in supported_binary
     assert "on_ac_power" not in supported_binary
     assert "low_battery" not in supported_binary
+    supported_sensors = [d.key for d in SENSOR_DESCRIPTIONS if d.supported_fn(data)]
+    assert "module_status" not in supported_sensors
 
 
 def test_daily_sensors_require_daily_counter_payload() -> None:
@@ -102,6 +104,23 @@ async def test_ctw3_entity_setup() -> None:
     assert "pet_detected" in supported_binary
     assert "on_ac_power" in supported_binary
     assert "uvc_active" in supported_binary
+
+    uvc_description = next(description for description in BINARY_SENSOR_DESCRIPTIONS if description.key == "uvc_active")
+    module_description = next(description for description in SENSOR_DESCRIPTIONS if description.key == "module_status")
+    assert uvc_description.available_fn(data) is False
+    assert module_description.available_fn(data) is False
+
+    data.module_status = 0
+    assert uvc_description.available_fn(data) is True
+    assert uvc_description.value_fn(data) is False
+    assert module_description.available_fn(data) is True
+    assert module_description.value_fn(data) == 0
+
+    data.module_status = 1
+    assert uvc_description.value_fn(data) is True
+
+    data.module_status = 2
+    assert uvc_description.value_fn(data) is False
 
     supported_numbers = [d.key for d in NUMBER_DESCRIPTIONS if d.supported_fn(data)]
     assert "battery_work_seconds" in supported_numbers

@@ -11,6 +11,37 @@ from custom_components.petkit_ble.const import CONF_ADDRESS, CONF_MODEL, CONF_NA
 from custom_components.petkit_ble.protocol import AuthenticationRejected, DeviceReplyMissing
 
 
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("A4:C1:38:AB:CD:EF", "A4:C1:38:AB:CD:EF"),
+        ("a4:c1:38:ab:cd:ef", "A4:C1:38:AB:CD:EF"),
+        ("A4C138ABCDEF", "A4:C1:38:AB:CD:EF"),
+        ("A4-C1-38-AB-CD-EF", "A4:C1:38:AB:CD:EF"),
+        (" A4 C1 38 AB CD EF ", "A4:C1:38:AB:CD:EF"),
+    ],
+)
+def test_normalize_bluetooth_address(address: str, expected: str) -> None:
+    """Common MAC address formats normalize to Home Assistant's canonical form."""
+    assert config_flow.normalize_bluetooth_address(address) == expected
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "",
+        "A4:C1:38:AB:CD",
+        "A4:C1:38:AB:CD:EF:01",
+        "A4:C1:38:AB:CD:EG",
+        "not-a-mac-address",
+    ],
+)
+def test_normalize_bluetooth_address_rejects_invalid_input(address: str) -> None:
+    """Malformed MAC addresses fail before any Bluetooth lookup."""
+    with pytest.raises(ValueError):
+        config_flow.normalize_bluetooth_address(address)
+
+
 def _flow() -> config_flow.PetkitBleConfigFlow:
     """Build a real flow object with observable result methods."""
     flow = config_flow.PetkitBleConfigFlow()
@@ -23,6 +54,42 @@ def _flow() -> config_flow.PetkitBleConfigFlow:
     flow.async_show_form = MagicMock(return_value={"type": "form"})
     flow.async_create_entry = MagicMock()
     return flow
+
+
+@pytest.mark.asyncio
+async def test_manual_compact_address_is_normalized_before_init() -> None:
+    """A compact manual address is canonicalized before lookup and persistence."""
+    flow = _flow()
+    flow._discovered_devices = {}
+    flow.async_set_unique_id = AsyncMock()
+    flow._abort_if_unique_id_configured = MagicMock()
+    flow.async_step_init_device = AsyncMock(return_value={"type": "form"})
+
+    result = await flow.async_step_user({CONF_ADDRESS: "a4c138abcdef", CONF_NAME: "Petkit_CTW2_test"})
+
+    assert result == {"type": "form"}
+    flow.async_set_unique_id.assert_awaited_once_with("A4:C1:38:AB:CD:EF")
+    assert flow._pending_data == {
+        CONF_ADDRESS: "A4:C1:38:AB:CD:EF",
+        CONF_NAME: "Petkit_CTW2_test",
+        CONF_MODEL: "CTW2",
+    }
+    flow.async_step_init_device.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_invalid_manual_address_returns_address_error() -> None:
+    """Malformed manual input never starts initialization."""
+    flow = _flow()
+    flow.async_set_unique_id = AsyncMock()
+    flow.async_step_init_device = AsyncMock()
+
+    result = await flow.async_step_user({CONF_ADDRESS: "not-a-mac"})
+
+    assert result == {"type": "form"}
+    flow.async_set_unique_id.assert_not_awaited()
+    flow.async_step_init_device.assert_not_awaited()
+    assert flow.async_show_form.call_args.kwargs["errors"] == {"base": "invalid_address"}
 
 
 @pytest.mark.asyncio

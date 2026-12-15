@@ -98,9 +98,9 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[PetkitBinarySensorDescription, ...] = (
     PetkitBinarySensorDescription(
         key="uvc_active",
         translation_key="uvc_active",
-        value_fn=lambda d: bool(d.module_status & 0x01),
+        value_fn=lambda d: d.module_status is not None and bool(d.module_status & 0x01),
         supported_fn=lambda d: d.is_ctw3,
-        available_fn=lambda d: d.is_ctw3,
+        available_fn=lambda d: d.is_ctw3 and d.module_status is not None,
     ),
 )
 

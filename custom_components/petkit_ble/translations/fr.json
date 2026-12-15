@@ -41,7 +41,8 @@
       "device_already_initialized": "L'appareil est déjà initialisé. Veuillez d'abord le réinitialiser aux paramètres d'usine (retirez le module de commande, maintenez le bouton d'alimentation enfoncé pendant 3 secondes jusqu'à ce que les LEDs clignotent).",
       "init_failed": "Échec de l'initialisation de l'appareil. Veuillez réessayer.",
       "invalid_secret": "La fontaine a rejeté cette clé. Vérifiez qu'il s'agit de la clé de cet appareil et réessayez.",
-      "invalid_secret_format": "Saisissez la clé sous forme de 12 (ou 16) caractères hexadécimaux."
+      "invalid_secret_format": "Saisissez la clé sous forme de 12 (ou 16) caractères hexadécimaux.",
+      "invalid_address": "Saisissez une adresse MAC Bluetooth contenant exactement 12 caractères hexadécimaux, par exemple A4:C1:38:12:34:56."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
@@ -83,7 +84,8 @@
       "hardware_version": {"name": "Version matérielle"},
       "rssi": {"name": "Force du signal"},
       "drink_count": {"name": "Nombre de prises de boisson aujourd'hui"},
-      "state_tail_hex": {"name": "État final CTW3 (hex)"}
+      "state_tail_hex": {"name": "État final CTW3 (hex)"},
+      "module_status": {"name": "État du module CTW3"}
     },
     "binary_sensor": {
       "pump_running": {"name": "Pompe en fonctionnement"},
