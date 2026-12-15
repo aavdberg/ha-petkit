@@ -41,7 +41,8 @@
       "device_already_initialized": "Gailua dagoeneko hasieratuta dago. Lehenik, berrezarri fabrikako ezarpenetara (askatu kontrol-modulua, eta sakatu eta eutsi pizteko botoia 3 segundoz LEDek keinu egin arte).",
       "init_failed": "Ezin izan da gailua hasieratu. Saiatu berriro.",
       "invalid_secret": "Iturriak sekretu hori baztertu du. Egiaztatu gailu honen sekretua dela eta saiatu berriro.",
-      "invalid_secret_format": "Idatzi sekretua 12 (edo 16) karaktere hamaseitar gisa."
+      "invalid_secret_format": "Idatzi sekretua 12 (edo 16) karaktere hamaseitar gisa.",
+      "invalid_address": "Sartu zehazki 12 karaktere hamaseitar dituen Bluetooth MAC helbide bat, adibidez A4:C1:38:12:34:56."
     },
     "abort": {
       "already_configured": "Gailu hau dagoeneko konfiguratuta dago.",
@@ -119,6 +120,9 @@
       },
       "state_tail_hex": {
         "name": "CTW3 egoeraren buztana (hex)"
+      },
+      "module_status": {
+        "name": "CTW3 moduluaren egoera"
       }
     },
     "binary_sensor": {
