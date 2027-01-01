@@ -7,7 +7,7 @@ import contextlib
 import logging
 import math
 import struct
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -60,6 +60,21 @@ from .protocol import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# A stalled backend can keep retrying a GATT operation before the response timer starts.
+_GATT_TIMEOUT = 10.0
+
+
+@contextlib.asynccontextmanager
+async def _cleanup_step(operation: str) -> AsyncIterator[None]:
+    """Bound each cleanup step independently so disconnect still runs after a stalled unsubscribe."""
+    try:
+        async with asyncio.timeout(_GATT_TIMEOUT):
+            yield
+    except TimeoutError:
+        _LOGGER.warning("Timed out during BLE %s", operation)
+    except Exception:
+        _LOGGER.debug("BLE %s failed", operation, exc_info=True)
 
 
 @dataclass
@@ -337,7 +352,11 @@ class PetkitBleClient:
         assert self._client is not None
         seq = self._next_seq()
         frame = self._build_frame(cmd, type_, seq, data)
-        await self._client.write_gatt_char(BLE_WRITE_UUID, frame, response=False)
+        try:
+            async with asyncio.timeout(_GATT_TIMEOUT):
+                await self._client.write_gatt_char(BLE_WRITE_UUID, frame, response=False)
+        except TimeoutError as exc:
+            raise TimeoutError(f"Timed out writing CMD {cmd}") from exc
         sensitive = cmd in (CMD_AUTH_VERIFY, CMD_DEVICE_INIT)
         _LOGGER.debug("TX CMD %d: %s", cmd, "[redacted]" if sensitive else frame.hex())
         loop = asyncio.get_running_loop()
@@ -402,7 +421,8 @@ class PetkitBleClient:
         before reporting the model as unsupported.
         """
         try:
-            await self._client.start_notify(BLE_NOTIFY_UUID, self._on_notify)
+            async with asyncio.timeout(_GATT_TIMEOUT):
+                await self._client.start_notify(BLE_NOTIFY_UUID, self._on_notify)
             return
         except BleakCharacteristicNotFoundError:
             _LOGGER.warning(
@@ -414,7 +434,8 @@ class PetkitBleClient:
         await self._clear_cache_and_reconnect()
 
         try:
-            await self._client.start_notify(BLE_NOTIFY_UUID, self._on_notify)
+            async with asyncio.timeout(_GATT_TIMEOUT):
+                await self._client.start_notify(BLE_NOTIFY_UUID, self._on_notify)
         except BleakCharacteristicNotFoundError:
             # Responses are only delivered via notifications, so without this
             # characteristic we cannot communicate at all — re-raise so callers
@@ -436,9 +457,9 @@ class PetkitBleClient:
         """
         if self._client is not None:
             if hasattr(self._client, "clear_cache"):
-                with contextlib.suppress(Exception):
+                async with _cleanup_step("clear_cache"):
                     await self._client.clear_cache()
-            with contextlib.suppress(Exception):
+            async with _cleanup_step("disconnect"):
                 await self._client.disconnect()
         self._client = await establish_connection(
             BleakClient,
@@ -450,11 +471,14 @@ class PetkitBleClient:
         """Disconnect from the device, suppressing cleanup errors."""
         if self._client is None:
             return
-        with contextlib.suppress(Exception):
-            await self._client.stop_notify(BLE_NOTIFY_UUID)
-        with contextlib.suppress(Exception):
-            await self._client.disconnect()
+        client = self._client
         self._client = None
+        try:
+            async with _cleanup_step("stop_notify"):
+                await client.stop_notify(BLE_NOTIFY_UUID)
+        finally:
+            async with _cleanup_step("disconnect"):
+                await client.disconnect()
 
     # ------------------------------------------------------------------
     # Authentication sequence
@@ -888,7 +912,8 @@ class PetkitBleClient:
             # Serial number: prefer GATT DIS, fall back to CMD 213.
             assert self._client is not None
             try:
-                sn_bytes = await self._client.read_gatt_char(GATT_SERIAL_NUMBER_UUID)
+                async with asyncio.timeout(_GATT_TIMEOUT):
+                    sn_bytes = await self._client.read_gatt_char(GATT_SERIAL_NUMBER_UUID)
                 data.serial_number = sn_bytes.decode("utf-8", errors="ignore").strip()
                 _LOGGER.debug("Serial number (GATT): %s", data.serial_number)
             except Exception:
